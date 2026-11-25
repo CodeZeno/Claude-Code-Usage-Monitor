@@ -531,8 +531,7 @@ fn restored_dock_rect(state: &AppState, taskbar: HWND, taskbar_rect: RECT) -> Op
     let mut placement = surface.placement.clone();
     placement.offset_x = offsets.offset_x;
     placement.offset_y = offsets.offset_y;
-    let tray = native_interop::find_child_window(taskbar, "TrayNotifyWnd")
-        .and_then(native_interop::get_window_rect_safe);
+    let tray = positioning::taskbar_tray_rect(&placement, taskbar, taskbar_rect);
     Some(positioning::surface_screen_rect(
         &placement,
         frame.width,
