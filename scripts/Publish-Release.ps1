@@ -47,4 +47,4 @@ if ($head -ne $remote) {
 
 Invoke-Git -C $root tag $tag | Out-Null
 Invoke-Git -C $root push origin $tag | Out-Null
-Write-Host "Pushed $tag. The Release workflow now runs CI and publishes the release."
+Write-Host "Pushed $tag. The Release workflow now runs CI, then waits for you to approve the release environment in GitHub Actions before it publishes."

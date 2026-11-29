@@ -17,7 +17,8 @@ leaves the version unchanged. Pushing `main` publishes nothing.
 `tests/Test-Repository.ps1` runs in CI and should run before each commit. It checks
 that:
 
-- no ignored or local-only file (`AGENTS.md`, `workflow.cmd`) is tracked;
+- no ignored or local-only file (`AGENTS.local.md`, `CLAUDE.local.md`, `workflow.cmd`,
+  `.claude/settings.local.json`) is tracked;
 - `Cargo.lock` records the same package version as `Cargo.toml`;
 - the newest dated changelog release equals the `Cargo.toml` version, so a version
   bump without a release section fails;
@@ -98,6 +99,15 @@ the GitHub release, WinGet, and Chocolatey packages. The script refuses when:
 - `[Unreleased]` has entries, which the tag would ship without listing;
 - the tag already exists locally or on `origin`;
 - `HEAD` is not `origin/main`.
+
+The workflow's `build`, `winget` and `chocolatey` jobs use the `release`
+environment, which requires the maintainer's approval (Actions, the run, Review
+deployments) and holds the `WINGETCREATE_GITHUB_TOKEN` and `CHOCOLATEY_API_KEY`
+secrets. Approve once for `build` (the GitHub release) and once more for the
+WinGet and Chocolatey jobs after it. Nothing is built, released or submitted
+until it is approved, so a problem found after tagging can still be fixed:
+reject the deployment, delete the tag, and prepare a new release. Agents may prepare a release when asked, but never
+tag, publish or approve the deployment ([agent triage](agent-triage.md)).
 
 ## Maintainer wrapper
 

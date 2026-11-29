@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Share a theme
+    url: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell
+    about: Post themes and screenshots in Show and tell. New themes are shared there rather than added to the app.
+  - name: Ask a question
+    url: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/q-a
+    about: Setup and usage questions that are not bugs.
   - name: Report a security vulnerability privately
     url: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/blob/main/SECURITY.md
     about: Follow the security policy to email a private report. Do not open a public issue.

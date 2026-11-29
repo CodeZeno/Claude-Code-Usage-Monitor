@@ -6,7 +6,7 @@ $script:PackageName = 'claude-code-usage-monitor'
 $script:RepositoryUrl = 'https://github.com/CodeZeno/Claude-Code-Usage-Monitor'
 $script:Categories = @('Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security')
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$script:LocalOnlyFiles = @('AGENTS.md', 'workflow.cmd')
+$script:LocalOnlyFiles = @('AGENTS.local.md', 'CLAUDE.local.md', 'workflow.cmd', '.claude/settings.local.json')
 
 function Get-RepositoryRoot {
     Split-Path -Parent $PSScriptRoot

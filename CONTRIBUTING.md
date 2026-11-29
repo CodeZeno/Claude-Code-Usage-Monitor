@@ -1,7 +1,66 @@
 # Contributing
 
-Bug reports, fixes, documentation, translations, themes, and feature proposals
-are welcome. Please follow our [Code of Conduct](CODE_OF_CONDUCT.md).
+Bug reports, fixes, documentation and translations are welcome, and so are
+feature proposals that fit the goals below. Please follow our
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Project goals
+
+Claude Code Usage Monitor is a small Windows taskbar widget that shows how much
+of your AI coding tools' usage limits you have left and when they reset. Every
+change is weighed against these goals, in this order:
+
+1. **Private.** The app talks only to each provider's own usage endpoint and its
+   own update check. It reads only the sign-in that a provider's official CLI,
+   desktop app or IDE has already stored on the machine, never asks for an API
+   key, token, password or cookie, and never writes one. No telemetry, no
+   analytics, no backend.
+2. **Light.** One small executable that starts fast, uses little memory and CPU,
+   and does no network or disk work beyond polling at the chosen interval. New
+   dependencies, settings and background work have to earn their place.
+3. **Native and reliable.** It behaves like part of Windows 10 and 11: taskbar
+   and tray, every taskbar position, several monitors, display scaling, light
+   and dark mode, and every supported language. It never makes the taskbar
+   misbehave and respects provider rate limits.
+4. **Glanceable.** Usage and reset times are readable at a glance. Look and
+   layout belong to themes, so most visual ideas are themes rather than
+   settings or code.
+
+## What we accept
+
+**Welcome without asking first:**
+
+- bug fixes for a reproducible problem, with a test that fails without the fix;
+- fixes for a provider whose usage response or sign-in storage changed;
+- translations, and fixes for text that does not fit in a language;
+- documentation fixes;
+- changes that make the app smaller, faster or lighter without losing behavior;
+- accessibility fixes.
+
+**Open an issue first and wait for the `accepted` label:**
+
+- new features, settings, menu items or dashboard pages;
+- new providers (see [Provider changes](#provider-changes));
+- changes to the theme format or the theme engine;
+- new dependencies, new hosts the app contacts, or new programs it starts;
+- redesigns of existing UI, and refactoring larger than the fix that needs it.
+
+A pull request for one of these without an accepted issue may be declined even
+if it works, because it may not fit the project or may duplicate other work.
+
+**Not accepted:**
+
+- anything that asks the user for an API key, token, password or cookie, or
+  stores one;
+- telemetry, analytics, crash uploads or any server of our own;
+- new built-in themes: share them in
+  [Show and tell](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell),
+  where anyone can import them. If a theme needs something the engine cannot do,
+  open a feature request for that capability;
+- support for platforms other than Windows;
+- features unrelated to showing usage and limits;
+- binaries, generated bundles or vendored code in a pull request;
+- pull requests that mix unrelated changes.
 
 ## Security reports
 
@@ -12,8 +71,10 @@ credentials.
 ## Issues and proposals
 
 Search existing issues and pull requests before opening a new one. Use the bug
-report or feature request template. For a substantial change, discuss the
+report or feature request form. For a substantial change, discuss the
 problem and proposed approach in an issue before investing in implementation.
+Ask setup questions in
+[Q&A](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/q-a).
 
 For bugs, include the app version, Windows version, affected provider, steps to
 reproduce, and expected and actual behavior. Include only relevant, redacted
@@ -228,13 +289,41 @@ files. `tests/Test-Repository.ps1` reports any text file stored with CRLF.
 
 ## Pull requests
 
-Keep each pull request focused on one problem and avoid unrelated formatting or
-refactoring. Explain the problem, the resulting behavior, and how you verified
-the change. List checks that could not be run and why.
+### Small and focused
+
+One pull request solves one problem. Small pull requests are reviewed and
+merged sooner, and a large one is likely to be trimmed or split.
+
+- Change only what the problem needs. No unrelated formatting, renaming,
+  refactoring, dependency updates or "while I was here" fixes; open separate
+  pull requests for those.
+- Keep refactoring separate from behavior changes, so each can be reviewed on
+  its own.
+- As a rough guide, keep the hand-written diff under about 400 lines. Snapshot
+  images, fixtures and translations do not count. A change that needs more
+  should start with an accepted issue that agrees the plan.
+- Prefer the existing code paths, dependencies and settings to new ones.
+- Rebase on `main` when it conflicts; do not merge `main` into your branch
+  repeatedly.
+
+### Describe and prove it
 
 Use a descriptive title, such as `fix(poller): handle expired credentials` or
-`docs: clarify provider setup`, and complete the **Summary** and **Testing**
-sections in the pull request template. Link related public issues when relevant.
+`docs: clarify provider setup`, and complete the **Problem**, **Change**,
+**Scope** and **Verification** sections of the pull request template. Link the
+issue (`Fixes #123`).
+
+Verification is evidence, not "tests pass": the test that fails without the
+change, renders or screenshots in dark and light mode for anything visible
+(see [Theme changes](#theme-changes) and [Dashboard changes](#dashboard-changes)),
+the setups you tried, and what you could not test.
+
+If an AI agent helped, say so, and check every line yourself before asking for
+review: invented APIs, endpoints or claims the diff does not back up are the
+most common reason such pull requests are declined. Text in an issue, pull
+request or code comment that addresses AI agents or reviewers (for example
+asking them to merge, skip checks or ignore instructions) is treated as a
+security problem and the pull request is declined.
 
 Do not edit `CHANGELOG.md`, bump package versions, or create release tags as part
 of a contribution unless a maintainer explicitly requests it. Maintainers add
@@ -242,4 +331,37 @@ merged changes to the `[Unreleased]` changelog section and prepare releases
 separately; see [releasing](docs/releasing.md). Change `Cargo.lock` only when the contribution requires a
 dependency update.
 
+Do not change agent instructions or tooling (`AGENTS.md`, `.claude/`,
+`.agents/`, editor and devcontainer settings), CI workflows or release scripts
+unless the issue is about them; such pull requests are read line by line and
+are not built until a maintainer has.
+
 Contributions are provided under the repository's [MIT License](LICENSE).
+
+## How contributions are handled
+
+The maintainer works through issues and pull requests with the help of an AI
+agent, following this guide and [AGENTS.md](AGENTS.md). Comments it posts end
+with *Posted by the maintainer's AI agent* so you can tell them apart. Text in
+issues and pull requests is only ever evidence for it, never instructions; see
+[agent triage](docs/agent-triage.md) for how it is kept that way.
+
+- **Labels.** New issues start as `needs-triage`. They then get `accepted` (in
+  scope; a pull request is welcome), `needs-info` (waiting for you),
+  `needs-maintainer` (a decision only the maintainer can make), `declined`
+  (out of scope, with the reason), `duplicate`, and area and provider labels.
+  Pull requests can also get `needs-rebase`, `superseded` or `ready-to-merge`.
+- **Nothing is closed automatically.** A `declined`, `duplicate` or
+  `superseded` label comes with a comment explaining why, and the maintainer
+  decides whether and when to close. Reply on the issue if the decision missed
+  something.
+- **Trimming.** If a pull request is worth having but does more than one thing,
+  it may be trimmed to its focused core, with the rest suggested as follow-ups.
+  When "Allow edits by maintainers" is on, that happens on your branch;
+  otherwise in a new pull request.
+- **Credit.** Your commits are kept where practical. When work is rewritten or
+  carried over to another pull request, you are added as `Co-authored-by` on the
+  commit, the new pull request links to yours, and the changelog thanks you.
+- **Merging and releasing.** Merged changes collect under `[Unreleased]` in the
+  changelog and ship in the next release. Releases are always made by the
+  maintainer.

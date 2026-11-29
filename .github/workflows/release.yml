@@ -25,6 +25,9 @@ jobs:
   build:
     needs: [ci]
     runs-on: windows-latest
+    # Waits for the maintainer to approve the deployment, so nothing reaches
+    # users until they have looked at it. The later jobs depend on this one.
+    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +51,9 @@ jobs:
   winget:
     needs: build
     runs-on: windows-latest
+    # The package tokens are release environment secrets, readable only by
+    # approved jobs.
+    environment: release
     env:
       WINGETCREATE_GITHUB_TOKEN: ${{ secrets.WINGETCREATE_GITHUB_TOKEN }}
     steps:
@@ -94,6 +100,7 @@ jobs:
     needs: build
     if: github.repository == 'CodeZeno/Claude-Code-Usage-Monitor' && !contains(github.ref_name, '-') && !contains(github.ref_name, '+')
     runs-on: windows-latest
+    environment: release
     permissions:
       contents: read
     env:

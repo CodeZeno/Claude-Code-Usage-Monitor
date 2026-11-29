@@ -6,6 +6,18 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Added
+
+- Describe the project's goals and what it accepts in [CONTRIBUTING.md](CONTRIBUTING.md#project-goals), with how issues and pull requests are labelled, trimmed, credited and merged. Nothing is closed automatically: a `declined`, `duplicate` or `superseded` label comes with a comment, and the maintainer decides whether to close.
+- Add issue forms for bug reports and feature requests, and a pull request template asking for the problem, the change, its scope and the evidence that it works. New themes are shared in the [Show and tell](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell) discussions instead of pull requests.
+- Commit [AGENTS.md](AGENTS.md) for contributors' AI coding agents, and add `verify` and `triage` agent skills. See [agent triage](docs/agent-triage.md) for how the maintainer's agent processes issues and pull requests.
+- Add `scripts/Read-Contribution.ps1`, which shows an issue or pull request with user text marked as data and hidden comments and characters revealed, `scripts/Test-ContributionSafety.ps1`, which reports what a pull request changes before any of its code runs, and a command guard for agents that refuses tags, releases, closing, force pushes and repository settings changes.
+- Upload the release executable built for each pull request as the `release-exe` CI artifact, for testing in the Windows VM lab.
+
+### Changed
+
+- Publishing a release now waits for the maintainer to approve the `release` environment in GitHub Actions before anything is built, released or submitted to WinGet and Chocolatey. See [docs/releasing.md](docs/releasing.md#publishing).
+
 ## [2.26.0] - 2026-11-28
 
 ### Added
