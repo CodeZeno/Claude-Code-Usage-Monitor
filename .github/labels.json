@@ -23,6 +23,7 @@
   { "name": "provider:cursor", "color": "d4c5f9", "description": "Cursor usage" },
   { "name": "provider:grok", "color": "d4c5f9", "description": "Grok Build usage" },
   { "name": "provider:copilot", "color": "d4c5f9", "description": "GitHub Copilot usage" },
+  { "name": "provider:mistral", "color": "d4c5f9", "description": "Mistral Vibe usage" },
   { "name": "provider:new", "color": "d4c5f9", "description": "A proposed new usage provider" },
   { "name": "bug", "color": "d73a4a", "description": "Something isn't working" },
   { "name": "documentation", "color": "0075ca", "description": "Improvements or additions to documentation" },
