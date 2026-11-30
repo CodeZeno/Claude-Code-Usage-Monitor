@@ -230,7 +230,9 @@ fn entry_scopes(key: &str) -> Vec<&str> {
     first_scope.into_iter().chain(words).collect()
 }
 
-fn os_crypt_key(local_state_path: &Path) -> Option<Vec<u8>> {
+/// Also used for Cursor, which wraps its auth tokens with the same Electron
+/// `safeStorage` scheme.
+pub(super) fn os_crypt_key(local_state_path: &Path) -> Option<Vec<u8>> {
     let local_state = std::fs::read_to_string(local_state_path).ok()?;
     let json: serde_json::Value = serde_json::from_str(&local_state).ok()?;
     let encoded = json.get("os_crypt")?.get("encrypted_key")?.as_str()?;
@@ -239,7 +241,7 @@ fn os_crypt_key(local_state_path: &Path) -> Option<Vec<u8>> {
     dpapi_unprotect(wrapped)
 }
 
-fn decrypt_os_crypt_value(value: &str, key: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn decrypt_os_crypt_value(value: &str, key: &[u8]) -> Option<Vec<u8>> {
     let blob = base64_decode(value)?;
     let body = blob.strip_prefix(OS_CRYPT_PREFIX)?;
     if body.len() < GCM_NONCE_LEN + GCM_TAG_LEN {

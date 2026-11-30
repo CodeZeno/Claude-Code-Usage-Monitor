@@ -6,6 +6,10 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Fixed
+
+- Find the Cursor sign-in again on Cursor builds that encrypt their stored login. Cursor reported "no Cursor session found" even while signed in, because newer builds keep the token encrypted with Windows' per-user data protection; the monitor now decrypts it the same way Cursor does, read-only, and still reads logins that older or unencrypted setups store as plain text. Setting `CURSOR_SESSION_TOKEN` is no longer needed as a workaround. Thanks to @q2333gh for the detailed report. ([#237](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/237))
+
 ## [2.27.0] - 2026-11-30
 
 ### Added
