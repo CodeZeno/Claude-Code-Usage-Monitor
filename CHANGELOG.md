@@ -22,6 +22,7 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 ### Fixed
 
 - Keep a widget dragged onto a secondary monitor's taskbar clear of that taskbar's clock. When the widget grew, for example after enabling another provider, it extended under the clock until it was dragged again; it now grows away from the clock, as on the main taskbar. Thanks to @adamt-eng. ([#236](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/236))
+- Keep at least one Claude Code and Codex account in **Settings > Providers > Accounts**. Removing every account left the provider with nothing to read, so the **Default account** list stayed empty and no usage appeared, and an account added afterwards started unmonitored. The last account can no longer be removed, and an account added when none is monitored is monitored and selected straight away. Thanks to @francesco1119. ([#213](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/213))
 - Never lose the installed app when an update cannot finish. If the new version could not be copied in and the previous one could not be put back, the backup of the previous version could be deleted on the next try; it is now kept, and the error says where to find it. Thanks to @fix2it. ([#224](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/224))
 
 ## [2.26.0] - 2026-11-28
