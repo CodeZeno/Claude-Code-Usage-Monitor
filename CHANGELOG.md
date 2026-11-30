@@ -6,6 +6,8 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+## [2.27.0] - 2026-11-30
+
 ### Added
 
 - Add Mistral Vibe usage. Sign in with the `vibe` CLI, then enable Mistral in **Providers**: the monitor finds the key Vibe stored and shows its monthly allowance on the long-window row, with an orange gauge, tray icon and brand mark in the built-in themes. Thanks to @atostivint for the first implementation in [#226](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/226) and @Coyottejay for the request. ([#232](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/232))
@@ -18,6 +20,8 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 ### Changed
 
 - Publishing a release now waits for the maintainer to approve the `release` environment in GitHub Actions before anything is built, released or submitted to WinGet and Chocolatey. See [docs/releasing.md](docs/releasing.md#publishing).
+- Update `zip` from 9.6.1 to 9.8.2. ([#239](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/239))
+- Update `lucide-icons` from 1.73.0 to 1.78.0. ([#238](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/238))
 
 ### Fixed
 
@@ -1788,4 +1792,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.2]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.1...v2.25.2
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
 [2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.26.0
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...HEAD
+[2.27.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...v2.27.0
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...HEAD
