@@ -240,6 +240,7 @@ const ALLOWED_HOSTS: &[(&str, &str)] = &[
         "github.com",
         "Copilot sign-in targets, release downloads, project links",
     ),
+    ("api.mistral.ai", "Mistral Vibe usage"),
     ("example.com", "documentation examples"),
 ];
 

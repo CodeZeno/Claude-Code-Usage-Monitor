@@ -8,6 +8,7 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ### Added
 
+- Add Mistral Vibe usage. Sign in with the `vibe` CLI, then enable Mistral in **Providers**: the monitor finds the key Vibe stored and shows its monthly allowance on the long-window row, with an orange gauge, tray icon and brand mark in the built-in themes. Thanks to @atostivint for the first implementation in [#226](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/226) and @Coyottejay for the request. ([#232](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/232))
 - Describe the project's goals and what it accepts in [CONTRIBUTING.md](CONTRIBUTING.md#project-goals), with how issues and pull requests are labelled, trimmed, credited and merged. Nothing is closed automatically: a `declined`, `duplicate` or `superseded` label comes with a comment, and the maintainer decides whether to close.
 - Add issue forms for bug reports and feature requests, and a pull request template asking for the problem, the change, its scope and the evidence that it works. New themes are shared in the [Show and tell](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell) discussions instead of pull requests.
 - Commit [AGENTS.md](AGENTS.md) for contributors' AI coding agents, and add `verify` and `triage` agent skills. See [agent triage](docs/agent-triage.md) for how the maintainer's agent processes issues and pull requests.

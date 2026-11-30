@@ -16,6 +16,7 @@ pub enum ProviderId {
     Cursor = 4,
     Grok = 5,
     Copilot = 6,
+    Mistral = 7,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +81,7 @@ impl CredentialSource {
     }
 }
 
-pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; 7] = [
+pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; 8] = [
     ProviderDescriptor {
         id: ProviderId::Claude,
         key: "claude",
@@ -181,10 +182,24 @@ pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; 7] = [
             CredentialSource::ToolEnvironment("GITHUB_TOKEN"),
         ],
     },
+    ProviderDescriptor {
+        id: ProviderId::Mistral,
+        key: "mistral",
+        cache_key: "mistral",
+        display_name: "Mistral",
+        settings_description: "Collect Vibe usage from Mistral",
+        native_menu_command_id: 67,
+        default_enabled: false,
+        credentials: &[
+            CredentialSource::ToolEnvironment("MISTRAL_API_KEY"),
+            CredentialSource::SignInFile("$VIBE_HOME/.env or ~/.vibe/.env (Mistral Vibe)"),
+            CredentialSource::CredentialManager("Mistral Vibe login (ai.mistral.vibe)"),
+        ],
+    },
 ];
 
 impl ProviderId {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
@@ -192,6 +207,7 @@ impl ProviderId {
         Self::Cursor,
         Self::Grok,
         Self::Copilot,
+        Self::Mistral,
     ];
 
     pub const fn descriptor(self) -> &'static ProviderDescriptor {

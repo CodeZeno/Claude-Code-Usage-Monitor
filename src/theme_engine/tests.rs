@@ -1160,10 +1160,10 @@ fn starter_theme_round_trips_and_validates() {
         .collect::<Vec<_>>();
     // Each Classic progress layer carries its light-mode colours, so the
     // 1.4.9 palette follows the taskbar mode from one layer: five providers
-    // over two windows, plus Grok and Copilot, which fill only the
+    // over two windows, plus Grok, Copilot and Mistral, which fill only the
     // long-window row, plus a credit overlay on that row for the three
     // providers that report credits, plus the eight-segment Fable layer.
-    assert_eq!(segments, [vec![10; 5 * 2 + 2 + 3], vec![8; 1]].concat());
+    assert_eq!(segments, [vec![10; 5 * 2 + 3 + 3], vec![8; 1]].concat());
     assert!(theme.surfaces[0]
         .children
         .iter()
@@ -2362,8 +2362,13 @@ fn starter_adapts_width_segments_and_collapsed_provider_rows() {
             10,
         ),
         (
+            ThemeRuntime::from_providers(ProviderSet::from_enabled([ProviderId::Mistral])),
+            217,
+            10,
+        ),
+        (
             ThemeRuntime::from_providers(ProviderSet::from_enabled(ProviderId::ALL)),
-            725,
+            815,
             2,
         ),
     ] {
@@ -2439,7 +2444,7 @@ fn starter_has_a_taskbar_widget_and_provider_tray_icons() {
         theme.surfaces[0].placement.reference.region,
         ReferenceRegion::SystemTray
     );
-    assert_eq!(theme.surfaces.len(), 8);
+    assert_eq!(theme.surfaces.len(), 9);
     assert!(theme.surfaces[1..]
         .iter()
         .all(|surface| surface.placement.nest == SurfaceNest::TrayIcon));
@@ -2560,7 +2565,7 @@ fn classic_vertical_stacks_enabled_providers_and_preserves_tray_roots() {
                 ThemeRuntime::from_providers(providers).with_host_dimensions(host_width, 1440);
             let width = (host_width - 2).min(62);
             let provider_height = |provider| match provider {
-                ProviderId::Grok | ProviderId::Copilot => 42,
+                ProviderId::Grok | ProviderId::Copilot | ProviderId::Mistral => 42,
                 _ => 64,
             };
             let height = providers.iter().map(provider_height).sum();

@@ -80,6 +80,7 @@ body:
         - Cursor
         - Grok Build
         - GitHub Copilot
+        - Mistral Vibe
     validations:
       required: true
   - type: textarea

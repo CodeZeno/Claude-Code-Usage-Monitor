@@ -237,7 +237,7 @@ Names an expression can read. Text values work in templates and comparisons.
 | `display.countdown` | 1 when the Usage direction setting is Remaining | `display.countdown` = `0` |
 | `data.*` | Polling state: `poll_ok`, `has_error` and `loading` are 1 or 0 | `data.has_error` = `0`<br>`data.loading` = `0`<br>`data.poll_ok` = `1` |
 | `i18n.*` | Labels and unit suffixes in the app language | `i18n.cursor_api_window` = `"API"`<br>`i18n.cursor_auto_window` = `"Auto"`<br>`i18n.day_suffix` = `"d"`<br>`i18n.hour_suffix` = `"h"`<br>`i18n.locale` = `"en"`<br>`i18n.minute_suffix` = `"m"`<br>`i18n.now` = `"now"`<br>`i18n.second_suffix` = `"s"`<br>`i18n.session_window` = `"5h"`<br>`i18n.weekly_window` = `"7d"` |
-| `providers.*` | `providers.count` enabled providers; `providers.<key>.enabled` is 1 or 0 | `providers.antigravity.enabled` = `0`<br>`providers.claude.enabled` = `1`<br>`providers.codex.enabled` = `1`<br>`providers.copilot.enabled` = `0`<br>`providers.count` = `2`<br>`providers.cursor.enabled` = `0`<br>`providers.grok.enabled` = `0`<br>`providers.opencode.enabled` = `0` |
+| `providers.*` | `providers.count` enabled providers; `providers.<key>.enabled` is 1 or 0 | `providers.antigravity.enabled` = `0`<br>`providers.claude.enabled` = `1`<br>`providers.codex.enabled` = `1`<br>`providers.copilot.enabled` = `0`<br>`providers.count` = `2`<br>`providers.cursor.enabled` = `0`<br>`providers.grok.enabled` = `0`<br>`providers.mistral.enabled` = `0`<br>`providers.opencode.enabled` = `0` |
 | `time.now.*` | Current time as Unix seconds and milliseconds | `time.now.milliseconds` = `1800000000000`<br>`time.now.unix` = `1800000000` |
 | `time.local.*` | Current local date and time parts; `weekday` is 0 for Monday | `time.local.day` = `15`<br>`time.local.hour` = `8`<br>`time.local.minute` = `0`<br>`time.local.month` = `1`<br>`time.local.second` = `0`<br>`time.local.weekday` = `4`<br>`time.local.year` = `2027` |
 | `time.utc.*` | Current UTC date and time parts | `time.utc.day` = `15`<br>`time.utc.hour` = `8`<br>`time.utc.minute` = `0`<br>`time.utc.month` = `1`<br>`time.utc.second` = `0`<br>`time.utc.weekday` = `4`<br>`time.utc.year` = `2027` |
@@ -257,6 +257,7 @@ Usage values are `<owner>.<window>.<field>`, such as `claude.session.percentage`
 | `cursor` | Cursor |
 | `grok` | Grok |
 | `copilot` | Copilot |
+| `mistral` | Mistral |
 | `antigravity.gemini` | Antigravity's Gemini pool |
 | `antigravity.external` | Antigravity's external-model pool |
 | `active` | The first enabled provider with data |
@@ -264,7 +265,7 @@ Usage values are `<owner>.<window>.<field>`, such as `claude.session.percentage`
 | Window | Meaning | In the sample |
 | --- | --- | --- |
 | (none) | The provider itself | every owner |
-| `account` | The selected account | `antigravity`, `claude`, `codex`, `copilot`, `cursor`, `grok`, `opencode` |
+| `account` | The selected account | `antigravity`, `claude`, `codex`, `copilot`, `cursor`, `grok`, `mistral`, `opencode` |
 | `session` | Short window: Claude Code and Codex 5 hours; Cursor Auto | every owner |
 | `weekly` | Long window: 7 days; Cursor API; OpenCode's long window | every owner |
 | `five_hour` | The five-hour window where the provider has one | every owner |
