@@ -3,6 +3,25 @@ use eframe::egui;
 use crate::ui::theme::{accent, menu_hover, menu_text, selected_menu_fill, GITHUB_MARK_GLYPH};
 
 pub(crate) const ITEM_HEIGHT: f32 = 36.0;
+const TEXT_INSET: f32 = 18.0;
+/// Space between the end of the title and the item's right edge.
+const TEXT_END_PADDING: f32 = 8.0;
+const TEXT_SIZE: f32 = 16.0;
+
+/// Width an item needs to show `title` without touching its right edge.
+pub(crate) fn item_width(ui: &egui::Ui, title: &str) -> f32 {
+    let text = ui.ctx().fonts_mut(|fonts| {
+        fonts
+            .layout_no_wrap(
+                title.to_owned(),
+                egui::FontId::proportional(TEXT_SIZE),
+                menu_text(),
+            )
+            .size()
+            .x
+    });
+    text + TEXT_INSET + TEXT_END_PADDING
+}
 
 pub(crate) fn navigation_item(ui: &mut egui::Ui, selected: bool, title: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(
@@ -27,10 +46,10 @@ pub(crate) fn navigation_item(ui: &mut egui::Ui, selected: bool, title: &str) ->
             .rect_filled(rect, 4.0, accent());
     }
     ui.painter().text(
-        egui::pos2(rect.left() + 18.0, rect.center().y),
+        egui::pos2(rect.left() + TEXT_INSET, rect.center().y),
         egui::Align2::LEFT_CENTER,
         title,
-        egui::FontId::proportional(16.0),
+        egui::FontId::proportional(TEXT_SIZE),
         menu_text(),
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)

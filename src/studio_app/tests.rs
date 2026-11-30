@@ -192,6 +192,32 @@ fn configured_fonts_render_fallback_text_and_lucide_icons() {
 }
 
 #[test]
+fn navigation_menu_fits_every_translated_page_title() {
+    use super::studio_core::{nav_menu_width, NAV_PAGES};
+    for language in LanguageId::ALL {
+        let context = egui::Context::default();
+        configure_style(&context, language);
+        run_test_ui(&context, egui::RawInput::default(), |ui| {
+            let titles = NAV_PAGES.map(|(_, title)| language.text(title));
+            let width = nav_menu_width(ui, titles.into_iter());
+            for title in titles {
+                let needed = crate::ui::components::navigation::item_width(ui, title) + 16.0;
+                assert!(
+                    needed <= width,
+                    "{title:?} needs {needed} of {width} in {}",
+                    language.code()
+                );
+            }
+            match language.code() {
+                "en" => assert_eq!(width, DEFAULT_MENU_WIDTH),
+                "pl" | "ru" => assert!(width > DEFAULT_MENU_WIDTH, "{}", language.code()),
+                _ => {}
+            }
+        });
+    }
+}
+
+#[test]
 fn colorref_conversion_uses_windows_bgr_byte_order() {
     assert_eq!(
         colorref_to_egui(0x0033_2211),
