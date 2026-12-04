@@ -1322,9 +1322,9 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "lucide-icons"
-version = "1.78.0"
+version = "1.84.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb4db2b0b331de5909e42bbdbeb671a8f5620932308524a71f63d8776d278716"
+checksum = "d47dc79386d08f61983fc6f0db10ca795d05d081b5ea99f88d9714f79763925f"
 
 [[package]]
 name = "memchr"
