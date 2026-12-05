@@ -20,9 +20,22 @@ pub(super) fn show_context_menu_document(
         .unwrap_or_else(localization::detect_system_language);
     let data_context = context_menu_data_context(origin.as_ref());
     let mut actions = Vec::new();
+    // The menu is owned by the hidden controller window, never by the surface.
+    // A taskbar-hosted surface is a child of Explorer's Shell_TrayWnd, so
+    // activating it or tracking a menu on it makes Explorer's taskbar the
+    // foreground and owner window. While a submenu opens, the menu loop then
+    // sees the foreground move to Shell_TrayWnd and ends the menu by itself
+    // (FOREGROUND to Shell_TrayWnd a few ms before MENUEND, with no input).
+    // The controller is a top-level window on this thread, outside Explorer's
+    // window tree, so the foreground stays with this process for the whole
+    // menu. The same owner serves the tray icon menu, which reaches this
+    // function through the same surface handle.
+    let owner = controller_for(hwnd);
     // SAFETY: `menu` is a popup menu created here, filled, tracked and destroyed in
     // this block before any other use; `point` is a live local for GetCursorPos, and
-    // `hwnd` is this thread's surface window, which Windows validates for TrackPopupMenu.
+    // `owner` is a window on this thread (the controller, or the surface before the
+    // controller is published), which Windows validates for SetForegroundWindow,
+    // TrackPopupMenu and PostMessageW.
     unsafe {
         let Ok(menu) = CreatePopupMenu() else {
             return;
@@ -37,17 +50,26 @@ pub(super) fn show_context_menu_document(
         );
         let mut point = POINT::default();
         let _ = GetCursorPos(&mut point);
-        let _ = SetForegroundWindow(hwnd);
+        // WS_EX_NOACTIVATE only blocks activation by mouse; an explicit
+        // SetForegroundWindow still activates the controller, which is what
+        // TrackPopupMenu needs so that the menu closes when focus leaves it.
+        let _ = SetForegroundWindow(owner);
         let selected = TrackPopupMenu(
             menu,
             TPM_RIGHTBUTTON | TPM_RETURNCMD,
             point.x,
             point.y,
             None,
-            hwnd,
+            owner,
             None,
         )
         .0 as usize;
+        // Posting a no-op message to the owner after TrackPopupMenu lets the
+        // menu loop notice that the owner is no longer foreground once the
+        // user clicks elsewhere, so the next menu does not need a second click
+        // to dismiss the previous one (Microsoft's guidance for menus tracked
+        // on a hidden owner window).
+        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
         if selected >= 1_000 {
             if let Some(action) = actions.get(selected - 1_000).cloned() {
