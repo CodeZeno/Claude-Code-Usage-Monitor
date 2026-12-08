@@ -987,6 +987,130 @@
               "light_color": "#202020"
             }
           }
+        },
+        {
+          "id": "devin-provider",
+          "name": "Devin",
+          "parent": "provider-column",
+          "render": "providers.devin.enabled",
+          "width": "canvas.width",
+          "height": "64"
+        },
+        {
+          "id": "devin-title",
+          "name": "devin-title",
+          "parent": "devin-provider",
+          "render": "1",
+          "x": "2",
+          "y": "2",
+          "width": "max(1, canvas.width - 4)",
+          "height": "14",
+          "content": {
+            "type": "text",
+            "template": "Devin",
+            "font_family": "Segoe UI",
+            "font_size": "min(10, (canvas.width - 4) / 5.5)",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "center",
+            "color": {
+              "color": "#2DD4BF",
+              "light_color": "#0A5C56"
+            }
+          }
+        },
+        {
+          "id": "devin-session-value",
+          "name": "devin-session-value",
+          "parent": "devin-provider",
+          "render": "devin.session.available",
+          "x": "2",
+          "y": "18",
+          "width": "max(1, canvas.width - 4)",
+          "height": "14",
+          "content": {
+            "type": "text",
+            "template": "{devin.session.label} {devin.session.display:usage_badge}",
+            "font_family": "Segoe UI",
+            "font_size": "min(10, (canvas.width - 4) / 5.5)",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "center",
+            "color": {
+              "color": "#F5F5F5",
+              "light_color": "#202020"
+            }
+          }
+        },
+        {
+          "id": "devin-session-bar",
+          "name": "devin daily usage",
+          "parent": "devin-provider",
+          "render": "devin.session.available",
+          "x": "4",
+          "y": "33",
+          "width": "max(1, canvas.width - 8)",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "devin.session.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#14B8A6"
+            },
+            "track": {
+              "color": "#80808040"
+            },
+            "corner_radius": "1"
+          }
+        },
+        {
+          "id": "devin-weekly-value",
+          "name": "devin-weekly-value",
+          "parent": "devin-provider",
+          "render": "1",
+          "x": "2",
+          "y": "40",
+          "width": "max(1, canvas.width - 4)",
+          "height": "14",
+          "content": {
+            "type": "text",
+            "template": "{devin.weekly.label} {devin.weekly.display:usage_badge}",
+            "font_family": "Segoe UI",
+            "font_size": "min(10, (canvas.width - 4) / 5.5)",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "center",
+            "color": {
+              "color": "#F5F5F5",
+              "light_color": "#202020"
+            }
+          }
+        },
+        {
+          "id": "devin-weekly-bar",
+          "name": "devin weekly usage",
+          "parent": "devin-provider",
+          "render": "devin.weekly.available",
+          "x": "4",
+          "y": "55",
+          "width": "max(1, canvas.width - 8)",
+          "height": "3",
+          "content": {
+            "type": "progress",
+            "value": "devin.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#14B8A6"
+            },
+            "track": {
+              "color": "#80808040"
+            },
+            "corner_radius": "1"
+          }
         }
       ]
     },
@@ -2518,6 +2642,212 @@
             "align": "center",
             "color": {
               "color": "#9A3412FF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "devin-tray-icon",
+      "name": "Devin usage",
+      "render": "providers.devin.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "devin-tray-high-outline",
+          "name": "Devin high-usage outline",
+          "render": "devin.headline.percentage >= 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#115E59FF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "devin-tray-low-fill",
+          "name": "Devin normal fill",
+          "render": "devin.headline.percentage < 90",
+          "parent": "devin-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#0D9488FF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "devin-tray-high-fill",
+          "name": "Devin high-usage white fill",
+          "render": "devin.headline.percentage >= 90",
+          "parent": "devin-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "devin-tray-placeholder",
+          "name": "Devin loading placeholder",
+          "render": "data.poll_ok == 0 || devin.available == 0",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "Dv",
+            "font_family": "Arial Bold",
+            "font_size": "34",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "devin-tray-low-one-digit",
+          "name": "Devin normal one-digit percentage",
+          "render": "data.poll_ok && devin.available && devin.headline.display < 9.5 && devin.headline.percentage < 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{devin.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "devin-tray-low-two-digits",
+          "name": "Devin normal two-digit percentage",
+          "render": "data.poll_ok && devin.available && devin.headline.display >= 9.5 && devin.headline.display < 99.5 && devin.headline.percentage < 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{devin.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "devin-tray-low-three-digits",
+          "name": "Devin normal three-digit percentage",
+          "render": "data.poll_ok && devin.available && devin.headline.display >= 99.5 && devin.headline.percentage < 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{devin.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "devin-tray-high-one-digit",
+          "name": "Devin high-usage one-digit percentage",
+          "render": "data.poll_ok && devin.available && devin.headline.display < 9.5 && devin.headline.percentage >= 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{devin.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#115E59FF"
+            }
+          }
+        },
+        {
+          "id": "devin-tray-high-two-digits",
+          "name": "Devin high-usage two-digit percentage",
+          "render": "data.poll_ok && devin.available && devin.headline.display >= 9.5 && devin.headline.display < 99.5 && devin.headline.percentage >= 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{devin.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#115E59FF"
+            }
+          }
+        },
+        {
+          "id": "devin-tray-high-three-digits",
+          "name": "Devin high-usage three-digit percentage",
+          "render": "data.poll_ok && devin.available && devin.headline.display >= 99.5 && devin.headline.percentage >= 90",
+          "parent": "devin-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{devin.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#115E59FF"
             }
           }
         }

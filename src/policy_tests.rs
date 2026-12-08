@@ -242,6 +242,7 @@ const ALLOWED_HOSTS: &[(&str, &str)] = &[
     ),
     ("api.mistral.ai", "Mistral Vibe usage"),
     ("openrouter.ai", "OpenRouter current key usage and budget"),
+    ("server.codeium.com", "Devin usage"),
     ("example.com", "documentation examples"),
 ];
 

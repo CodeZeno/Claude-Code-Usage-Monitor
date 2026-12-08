@@ -48,6 +48,7 @@ const UI_FALLBACK_FONT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/
 /// | U+F007    | Copilot     | Lobe Icons (MIT)                       |
 /// | U+F008    | Mistral     | Mistral AI brand kit, on its 7x5 grid  |
 /// | U+F009    | OpenRouter  | OpenRouter mark contributed in #192    |
+/// | U+F00A    | Devin       | Lobe Icons (MIT)                       |
 ///
 /// Those licences cover the path data. The logos remain the trademarks of their
 /// owners and identify the provider a setting belongs to.
@@ -73,6 +74,7 @@ pub(crate) const fn provider_mark_glyph(provider: ProviderId) -> char {
         ProviderId::Copilot => '\u{f007}',
         ProviderId::Mistral => '\u{f008}',
         ProviderId::OpenRouter => '\u{f009}',
+        ProviderId::Devin => '\u{f00a}',
     }
 }
 

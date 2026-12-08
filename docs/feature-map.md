@@ -95,7 +95,7 @@ Render any theme to PNG without starting the app with `--render-theme`; see
 ## Providers
 
 A provider is a usage source: Claude Code, Codex, Antigravity, OpenCode, Cursor,
-Grok, Copilot, Mistral and OpenRouter. Each has a descriptor in `src/providers.rs` (its
+Grok, Copilot, Mistral, OpenRouter and Devin. Each has a descriptor in `src/providers.rs` (its
 key, as used in theme expressions such as `codex.available`, its usage-cache
 key, setting text and menu command id) and a poller in `src/poller/`. See
 [CONTRIBUTING.md](../CONTRIBUTING.md#provider-changes) for what a new provider

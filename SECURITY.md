@@ -29,7 +29,7 @@ exposed, revoke or rotate them through the affected provider.
 
 The monitor reads local credentials for enabled providers, including Claude
 Code, Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, GitHub
-Copilot, and Mistral Vibe. It uses only the sign-in that each provider's own CLI, desktop app or
+Copilot, Mistral Vibe, and Devin. It uses only the sign-in that each provider's own CLI, desktop app or
 IDE has already stored on the machine; it never asks for, stores or writes an
 API key, token or cookie, and it contacts only the providers' own endpoints and
 GitHub for updates. Reports about

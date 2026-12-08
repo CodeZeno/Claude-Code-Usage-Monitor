@@ -275,6 +275,7 @@ mod claude_desktop;
 mod codex;
 mod copilot;
 mod cursor;
+mod devin;
 mod grok;
 mod mistral;
 mod opencode;
@@ -336,6 +337,11 @@ const PROVIDER_POLLERS: [ProviderPoller; ProviderId::ALL.len()] = [
         poll: |_| openrouter::poll_openrouter(),
         // An inherited process environment cannot change until restart.
         credential_watch: |_| Vec::new(),
+    },
+    ProviderPoller {
+        id: ProviderId::Devin,
+        poll: |_| devin::poll_devin(),
+        credential_watch: devin::credential_watch_snapshot,
     },
 ];
 
@@ -616,6 +622,7 @@ fn usage_from_fixture(provider: ProviderId, body: &str) -> Option<UsageData> {
         ProviderId::Copilot => copilot::usage_from_fixture(body),
         ProviderId::Mistral => mistral::usage_from_fixture(body),
         ProviderId::OpenRouter => openrouter::usage_from_fixture(body),
+        ProviderId::Devin => devin::usage_from_fixture(body),
     }
 }
 
