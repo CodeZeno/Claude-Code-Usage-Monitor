@@ -21,6 +21,7 @@ use crate::diagnose;
 /// `oauth:tokenCacheV2` and leaves the older `oauth:tokenCache` key in place,
 /// so both are tried and the first that yields a usable token wins.
 const TOKEN_CACHE_KEYS: &[&str] = &["oauth:tokenCacheV2", "oauth:tokenCache"];
+const VENDOR_PREFIX: &str = "anthropicpbc.";
 const DPAPI_KEY_PREFIX: &[u8] = b"DPAPI";
 const OS_CRYPT_PREFIX: &[u8] = b"v10";
 const GCM_NONCE_LEN: usize = 12;
@@ -76,6 +77,11 @@ fn publisher_directories_in(root: &Path, prefix: &str) -> Vec<PathBuf> {
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter(|entry| {
             entry.file_name().to_str().is_some_and(|name| {
+                // Newer builds name the folder `anthropicpbc.claude_<publisher>`.
+                let name = name
+                    .get(..VENDOR_PREFIX.len())
+                    .filter(|head| head.eq_ignore_ascii_case(VENDOR_PREFIX))
+                    .map_or(name, |_| &name[VENDOR_PREFIX.len()..]);
                 name.strip_prefix(prefix).is_some_and(|publisher| {
                     publisher.len() == 13
                         && publisher
@@ -640,6 +646,35 @@ mod tests {
         // Local State must be read alongside each discovered config.
         let config = expected[0].join("config.json");
         assert_eq!(local_state_path(&config), expected[0].join("Local State"));
+    }
+
+    #[test]
+    fn discovers_vendor_prefixed_data_folders() {
+        let temporary = tempfile::tempdir().unwrap();
+        let local = temporary.path().join("Local");
+        let migrated = local.join("Claude-Data");
+        for name in [
+            "anthropicpbc.claude_fnn82j28hfe8t",
+            "AnthropicPBC.claude_aaaaaaaaaaaaa",
+            "claude_pzs8sxrjxfjjc",
+            "anthropicpbc.claude_short",
+            "anthropicpbc.other_fnn82j28hfe8t",
+            "vendor.claude_fnn82j28hfe8t",
+        ] {
+            std::fs::create_dir_all(migrated.join(name)).unwrap();
+        }
+        let packages = local.join("Packages");
+        std::fs::create_dir_all(packages.join("AnthropicPBC.Claude_fnn82j28hfe8t")).unwrap();
+        let store = |name: &str| packages.join(name).join("LocalCache/Roaming/Claude");
+        assert_eq!(
+            data_directories_in(None, Some(&local)),
+            vec![
+                migrated.join("claude_pzs8sxrjxfjjc"),
+                migrated.join("AnthropicPBC.claude_aaaaaaaaaaaaa"),
+                migrated.join("anthropicpbc.claude_fnn82j28hfe8t"),
+                store("AnthropicPBC.Claude_fnn82j28hfe8t"),
+            ]
+        );
     }
 
     #[test]
