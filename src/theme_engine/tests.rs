@@ -1003,6 +1003,18 @@ fn built_in_themes_hide_absent_but_not_idle_codex_sessions() {
                     let y = |name| objects.iter().find(|o| o.source.id == name).unwrap().y;
                     assert_eq!(y("weekly-label"), y("codex-weekly-segments"));
                     assert_eq!(y("weekly-label"), y("codex-weekly-value"));
+                } else if *id == COMPACT_FLUENT_QUAD_THEME_ID {
+                    let center = |name| {
+                        let layer = objects.iter().find(|o| o.source.id == name).unwrap();
+                        layer.y + layer.height / 2.0
+                    };
+                    let weekly = center("codex-weekly-segments");
+                    assert_eq!(weekly, center("codex-weekly-value"));
+                    if available {
+                        assert!(center("codex-session-segments") < weekly);
+                    } else {
+                        assert!((weekly - f64::from(height) / 2.0).abs() <= 0.5);
+                    }
                 }
             }
         }
