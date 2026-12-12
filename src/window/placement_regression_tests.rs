@@ -1113,6 +1113,72 @@ fn drag_docked_widget_stays_clear_of_a_secondary_taskbar_clock() {
     assert_eq!(edges(rect_for(&snapped, 310, measured)), (5450, 5760));
 }
 
+#[test]
+fn floating_flyouts_follow_primary_display_override() {
+    let mut theme = theme_engine::bundled_theme("stacked-rows")
+        .expect("stacked-rows is bundled")
+        .expect("stacked-rows parses");
+
+    // Add a floating surface explicitly authored on display 1 and a desktop
+    // surface on display 0 to ensure only companion floating surfaces follow.
+    let mut other_display_floating = theme.surfaces[1].clone();
+    other_display_floating.id = "secondary-display-floating".into();
+    other_display_floating.placement.reference.display = 1;
+    theme.surfaces.push(other_display_floating);
+
+    let mut desktop_companion = theme.surfaces[1].clone();
+    desktop_companion.id = "desktop-companion".into();
+    desktop_companion.placement.nest = SurfaceNest::Desktop;
+    desktop_companion.placement.reference.region = ReferenceRegion::Monitor;
+    desktop_companion.placement.reference.display = 0;
+    theme.surfaces.push(desktop_companion);
+
+    let authored_claude_popup = theme.surfaces[1].placement.clone();
+    let authored_codex_popup = theme.surfaces[2].placement.clone();
+    let authored_claude_tray = theme.surfaces[3].placement.clone();
+    let authored_codex_tray = theme.surfaces[4].placement.clone();
+    let authored_other_floating = theme.surfaces[5].placement.clone();
+    let authored_desktop = theme.surfaces[6].placement.clone();
+
+    // Move the primary widget from display 0 to display 2 (docked on taskbar).
+    positioning::override_primary_placement(
+        &mut theme,
+        positioning::dock_placement(2, 0, 1.0, true),
+    );
+
+    assert_eq!(theme.placement.reference.display, 2);
+    assert_eq!(theme.surfaces[0].placement.reference.display, 2);
+
+    // Flyouts authored on display 0 follow to display 2 with anchors/offsets intact.
+    let mut expected_claude = authored_claude_popup.clone();
+    expected_claude.reference.display = 2;
+    let mut expected_codex = authored_codex_popup.clone();
+    expected_codex.reference.display = 2;
+    assert_eq!(theme.surfaces[1].placement, expected_claude);
+    assert_eq!(theme.surfaces[2].placement, expected_codex);
+
+    // Tray icons, explicit other-display floating surfaces, and desktop surfaces stay put.
+    assert_eq!(theme.surfaces[3].placement, authored_claude_tray);
+    assert_eq!(theme.surfaces[4].placement, authored_codex_tray);
+    assert_eq!(theme.surfaces[5].placement, authored_other_floating);
+    assert_eq!(theme.surfaces[6].placement, authored_desktop);
+
+    // A second override on the same display (as in apply_floating_position) is idempotent.
+    positioning::override_primary_placement(&mut theme, positioning::floating_placement(2));
+    assert_eq!(theme.surfaces[1].placement, expected_claude);
+    assert_eq!(theme.surfaces[2].placement, expected_codex);
+    assert_eq!(theme.surfaces[5].placement, authored_other_floating);
+
+    // Moving back to display 0 brings the flyouts back as well.
+    positioning::override_primary_placement(
+        &mut theme,
+        positioning::dock_placement(0, 0, 1.0, true),
+    );
+    assert_eq!(theme.surfaces[1].placement, authored_claude_popup);
+    assert_eq!(theme.surfaces[2].placement, authored_codex_popup);
+    assert_eq!(theme.surfaces[5].placement, authored_other_floating);
+}
+
 // Fixture for the traditional leading-apps/trailing-tray arrangement. The
 // production detector also supports independent groups and leading-side gaps.
 fn collision_fixture(
