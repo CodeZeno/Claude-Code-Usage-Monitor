@@ -948,6 +948,68 @@ fn built_in_themes_hide_absent_claude_sessions_and_keep_weekly_and_fable_limits(
 }
 
 #[test]
+fn built_in_themes_hide_absent_but_not_idle_codex_sessions() {
+    use crate::models::{UsageData, UsageSection};
+
+    for (id, source) in BUILTIN_THEME_SOURCES {
+        if *id == STACKED_ROWS_THEME_ID {
+            continue;
+        }
+        let theme: ThemeDocument = serde_json::from_str(source).unwrap();
+        let surface = &theme.surfaces[0];
+        for available in [false, true] {
+            let usage = AppUsageData::from_iter([(
+                ProviderId::Codex,
+                UsageData {
+                    session: UsageSection {
+                        available,
+                        ..Default::default()
+                    },
+                    weekly: UsageSection {
+                        available: true,
+                        percentage: 26.0,
+                        resets_at: None,
+                    },
+                    ..Default::default()
+                },
+            )]);
+            for countdown in [false, true] {
+                let runtime = ThemeRuntime::new(false, true, false)
+                    .with_host_dimensions(62, 1440)
+                    .with_countdown(countdown);
+                let (width, height) = resolve_surface_size(&theme, 0, Some(&usage), runtime);
+                let canvas = Canvas {
+                    width,
+                    height,
+                    ..Default::default()
+                };
+                let (objects, warnings) =
+                    resolve_objects_for(surface, &canvas, &surface.children, Some(&usage), runtime);
+                assert!(warnings.is_empty(), "{warnings:?}");
+                let layers = |prefix: &str| {
+                    objects
+                        .iter()
+                        .filter(|o| o.source.id.starts_with(prefix))
+                        .count()
+                };
+                assert_eq!(
+                    layers("codex-session-"),
+                    if available { 2 } else { 0 },
+                    "{id}"
+                );
+                assert_eq!(layers("codex-weekly-"), 2, "{id}");
+                if *id == CLASSIC_THEME_ID {
+                    assert_eq!(layers("session-label"), usize::from(available));
+                    let y = |name| objects.iter().find(|o| o.source.id == name).unwrap().y;
+                    assert_eq!(y("weekly-label"), y("codex-weekly-segments"));
+                    assert_eq!(y("weekly-label"), y("codex-weekly-value"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn classic_stacks_weekly_and_fable_without_a_claude_session() {
     use crate::models::{UsageData, UsageLimit, UsageSection};
 

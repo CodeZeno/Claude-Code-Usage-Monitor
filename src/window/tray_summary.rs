@@ -143,7 +143,9 @@ pub(super) fn usage_summary_lines(
                 Some(name) => format!("{} ({name})", language.text(descriptor.display_name)),
                 None => language.text(descriptor.display_name).to_string(),
             };
-            if provider == ProviderId::Claude && !usage.session.available {
+            if matches!(provider, ProviderId::Claude | ProviderId::Codex)
+                && !usage.session.available
+            {
                 lines.push(format!(
                     "{label} {weekly_label}: {}",
                     window_text(&usage.weekly)
@@ -448,15 +450,23 @@ mod tests {
     }
 
     #[test]
-    fn claude_summaries_omit_an_absent_five_hour_window() {
+    fn summaries_omit_an_absent_five_hour_window() {
         let mut reading = usage(0.0, 26.0, None);
         reading.session = UsageSection::default();
-        let data = [(ProviderId::Claude, reading)].into_iter().collect();
-        let providers = ProviderSet::from_enabled([ProviderId::Claude]);
+        let data = [
+            (ProviderId::Claude, reading.clone()),
+            (ProviderId::Codex, reading),
+        ]
+        .into_iter()
+        .collect();
+        let providers = ProviderSet::from_enabled([ProviderId::Claude, ProviderId::Codex]);
         for (countdown, expected) in [(false, "26"), (true, "74")] {
             assert_eq!(
                 tray_usage_summary_lines(&data, providers, LanguageId::English, countdown),
-                [format!("Claude Code 7d: {expected}%")]
+                [
+                    format!("Claude Code 7d: {expected}%"),
+                    format!("Codex 7d: {expected}%"),
+                ]
             );
             assert_eq!(
                 usage_summary_lines(
@@ -468,7 +478,10 @@ mod tests {
                     true,
                     Some(UNIX_EPOCH),
                 ),
-                [format!("Claude Code 7d: {expected}.0%")]
+                [
+                    format!("Claude Code 7d: {expected}.0%"),
+                    format!("Codex 7d: {expected}.0%"),
+                ]
             );
         }
     }

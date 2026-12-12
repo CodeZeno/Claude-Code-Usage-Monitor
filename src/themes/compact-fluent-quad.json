@@ -492,7 +492,7 @@
         {
           "id": "codex-session-segments",
           "name": "Codex 5-hour segments",
-          "render": "1",
+          "render": "!codex.available || codex.five_hour.available",
           "visibility": "100",
           "parent": "codex-provider",
           "y": "11",
@@ -529,7 +529,7 @@
         {
           "id": "codex-session-value",
           "name": "Codex 5-hour value",
-          "render": "1",
+          "render": "!codex.available || codex.five_hour.available",
           "visibility": "100",
           "parent": "codex-provider",
           "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
