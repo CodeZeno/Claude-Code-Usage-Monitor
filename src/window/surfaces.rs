@@ -255,6 +255,37 @@ pub(super) unsafe fn create_desktop_surface_window_in(
     window
 }
 
+// A passive flyout overlapping its trigger must not take the pointer: that
+// sends the trigger WM_MOUSELEAVE, hiding the flyout and immediately reopening it.
+pub(super) fn sync_mirror_input(hwnd: HWND, surface: &theme_engine::SceneObject) {
+    let placement = &surface.placement;
+    let pass_through = placement.nest.resolve(placement.reference.region) == SurfaceNest::Floating
+        && surface.tooltip.is_none()
+        && std::iter::once(surface)
+            .chain(&surface.children)
+            .all(|layer| {
+                layer
+                    .mouse_events
+                    .as_ref()
+                    .is_none_or(theme_engine::MouseEvents::is_empty)
+            });
+
+    // SAFETY: the UI thread owns this layered mirror. Both calls use only the
+    // integer extended-style slot, with no pointers or borrowed window data.
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let flag = WS_EX_TRANSPARENT.0 as i32;
+        let updated = if pass_through {
+            style | flag
+        } else {
+            style & !flag
+        };
+        if updated != style {
+            let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, updated);
+        }
+    }
+}
+
 unsafe fn create_mirror_window() -> HWND {
     let instance =
         GetModuleHandleW(PCWSTR::null()).expect("the running executable has a module handle");

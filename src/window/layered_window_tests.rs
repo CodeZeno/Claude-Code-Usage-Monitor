@@ -129,6 +129,49 @@ fn watchdog_tray_requests_leave_a_delayed_reposition_pending() {
 }
 
 #[test]
+fn stacked_rows_flyouts_leave_the_pointer_on_the_meter() {
+    let window = TestWindow::new(WS_EX_LAYERED);
+    let mut theme = theme_engine::bundled_theme("stacked-rows")
+        .unwrap()
+        .unwrap();
+    let check = |surface: &theme_engine::SceneObject, transparent: bool| {
+        sync_mirror_input(window.0, surface);
+        window.render(8);
+        // SAFETY: the test owns this live window and reads only its extended style.
+        let style = unsafe { GetWindowLongW(window.0, GWL_EXSTYLE) } as u32;
+        assert_eq!(
+            style & WS_EX_TRANSPARENT.0 != 0,
+            transparent,
+            "{}",
+            surface.id
+        );
+        assert_ne!(style & WS_EX_LAYERED.0, 0);
+        assert_ne!(style & WS_EX_NOACTIVATE.0, 0);
+    };
+
+    for id in ["claude-popup", "codex-popup"] {
+        let flyout = theme.surfaces.iter_mut().find(|s| s.id == id).unwrap();
+        check(flyout, true);
+        // A theme switch can reuse the same HWND for an interactive surface.
+        flyout.children[0].mouse_events = Some(theme_engine::MouseEvents {
+            click: "show_dashboard()".into(),
+            ..Default::default()
+        });
+        check(flyout, false);
+        flyout.mouse_events = flyout.children[0].mouse_events.take();
+        check(flyout, false);
+        flyout.mouse_events = None;
+        check(flyout, true);
+        flyout.tooltip = Some(theme_engine::SurfaceTooltip::UsageSummary);
+        check(flyout, false);
+        flyout.tooltip = None;
+        check(flyout, true);
+        flyout.placement.nest = SurfaceNest::Taskbar;
+        check(flyout, false);
+    }
+}
+
+#[test]
 fn routine_rendering_keeps_the_layered_surface_alive() {
     for ex_style in [WS_EX_LAYERED, WINDOW_EX_STYLE::default()] {
         let window = TestWindow::new(ex_style);
