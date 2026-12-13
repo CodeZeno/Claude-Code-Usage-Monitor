@@ -6,6 +6,13 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Fixed
+
+- Update `serde_json` to 1.0.157 to address three JSON parsing advisories, and replace the yanked versions of `pin-project-lite`, `serde`, `serde_core` and `serde_derive`. ([#260](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/260))
+- Find the Cursor sign-in again on Cursor builds that encrypt their stored login. Cursor reported "no Cursor session found" even while signed in, because newer builds keep the token encrypted with Windows' per-user data protection; the monitor now decrypts it the same way Cursor does, read-only, and still reads logins that older or unencrypted setups store as plain text. Setting `CURSOR_SESSION_TOKEN` is no longer needed as a workaround. Thanks to @q2333gh for the detailed report. ([#237](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/237))
+
+## [2.27.0] - 2026-11-30
+
 ### Added
 
 - Add Mistral Vibe usage. Sign in with the `vibe` CLI, then enable Mistral in **Providers**: the monitor finds the key Vibe stored and shows its monthly allowance on the long-window row, with an orange gauge, tray icon and brand mark in the built-in themes. Thanks to @atostivint for the first implementation in [#226](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/226) and @Coyottejay for the request. ([#232](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/232))
@@ -18,10 +25,14 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 ### Changed
 
 - Publishing a release now waits for the maintainer to approve the `release` environment in GitHub Actions before anything is built, released or submitted to WinGet and Chocolatey. See [docs/releasing.md](docs/releasing.md#publishing).
+- Update `zip` from 9.6.1 to 9.8.2. ([#239](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/239))
+- Update `lucide-icons` from 1.73.0 to 1.78.0. ([#238](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/238))
 
 ### Fixed
 
 - Keep a widget dragged onto a secondary monitor's taskbar clear of that taskbar's clock. When the widget grew, for example after enabling another provider, it extended under the clock until it was dragged again; it now grows away from the clock, as on the main taskbar. Thanks to @adamt-eng. ([#236](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/236))
+- Keep at least one Claude Code and Codex account in **Settings > Providers > Accounts**. Removing every account left the provider with nothing to read, so the **Default account** list stayed empty and no usage appeared, and an account added afterwards started unmonitored. The last account can no longer be removed, and an account added when none is monitored is monitored and selected straight away. Thanks to @francesco1119. ([#213](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/213))
+- Accept an OpenCode Go console session copied without its cookie name. A bare `st_` value was sent as the legacy `auth` cookie, which the console always refuses, so OpenCode Go kept asking to sign in; it is now sent as `__Host-console_session`. When the console refuses a cookie, the `--diagnose` log names the cookies that were sent, without their values. Thanks to @atostivint. ([#195](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/195))
 - Fit the dashboard's page menu to translated titles. Longer titles such as Polish "Menu kontekstowe" ran into the divider; the menu now widens when a title needs it and stays the same width in English. The Diagnostics page and its menu entry are translated into every supported language. Thanks to @warnaa. ([#211](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/211))
 - Never lose the installed app when an update cannot finish. If the new version could not be copied in and the previous one could not be put back, the backup of the previous version could be deleted on the next try; it is now kept, and the error says where to find it. Thanks to @fix2it. ([#224](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/224))
 
@@ -1786,4 +1797,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.2]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.1...v2.25.2
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
 [2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.26.0
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...HEAD
+[2.27.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...v2.27.0
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...HEAD

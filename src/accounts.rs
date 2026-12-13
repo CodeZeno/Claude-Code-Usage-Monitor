@@ -96,15 +96,21 @@ impl ProviderAccounts {
             .or_else(|| self.profiles.iter().find(|profile| profile.enabled))
     }
 
+    /// Adds an unmonitored account, or a monitored one when no other account
+    /// is monitored, so an emptied list can be restored with one click.
     pub fn add(&mut self) {
         self.normalize();
+        let enabled = !self.profiles.iter().any(|profile| profile.enabled);
         let (id, number) = self.allocate_id();
         self.profiles.push(AccountProfile {
             id,
             name: format!("Account {number}"),
-            enabled: false,
+            enabled,
             ..Default::default()
         });
+        if enabled {
+            self.normalize();
+        }
     }
 
     fn allocate_id(&mut self) -> (String, usize) {
@@ -258,6 +264,24 @@ mod tests {
         reloaded.add();
         assert_ne!(reloaded.profiles.last().unwrap().id, removed_id);
         assert!(reloaded.used_ids.contains(&removed_id));
+    }
+
+    #[test]
+    fn adding_to_an_emptied_list_monitors_and_selects_the_new_account() {
+        let mut accounts: ProviderAccounts = serde_json::from_str(
+            r#"{"profiles":[],"selected":"","used_ids":["account_1","default"]}"#,
+        )
+        .unwrap();
+        assert!(accounts.selected().is_none());
+        accounts.add();
+        let added = accounts.selected().unwrap();
+        assert!(added.enabled);
+        assert_eq!(added.id, "account_2");
+        assert!(added.config_dir.is_empty() && added.credentials_path.is_empty());
+        assert_eq!(accounts.selected, "account_2");
+        accounts.add();
+        assert!(!accounts.profiles[1].enabled);
+        assert_eq!(accounts.selected, "account_2");
     }
 
     #[test]
