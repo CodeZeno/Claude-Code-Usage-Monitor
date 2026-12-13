@@ -850,9 +850,29 @@ pub(super) fn override_primary_placement(
     theme: &mut ThemeDocument,
     placement: theme_engine::Placement,
 ) {
+    let previous_display = theme
+        .surfaces
+        .first()
+        .map_or(theme.placement.reference.display, |surface| {
+            surface.placement.reference.display
+        });
+    let target_display = placement.reference.display;
     theme.placement = placement.clone();
     if let Some(surface) = theme.surfaces.first_mut() {
         surface.placement = placement;
+    }
+    if target_display != previous_display {
+        for surface in theme.surfaces.iter_mut().skip(1) {
+            if surface
+                .placement
+                .nest
+                .resolve(surface.placement.reference.region)
+                == SurfaceNest::Floating
+                && surface.placement.reference.display == previous_display
+            {
+                surface.placement.reference.display = target_display;
+            }
+        }
     }
 }
 
