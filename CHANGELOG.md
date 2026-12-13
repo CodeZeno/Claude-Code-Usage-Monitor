@@ -8,6 +8,7 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ### Fixed
 
+- Stop Stacked Rows flyouts from flashing open and closed when they overlap the pointer on a floating widget. ([#263](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/263))
 - Keep the context menu open when you browse submenus on a taskbar-docked widget. Escape and clicks outside the menu still dismiss it. Thanks to @watatatata810 for the fix and @3r1ce for the Windows 10 verification. ([#234](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/234), [#245](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/245), [#252](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/252))
 - Find the Claude desktop sign-in in newer `anthropicpbc.claude_<id>` folders, including when the Claude Code CLI has no saved login. Thanks to @francesco1119. ([#253](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/253), [#254](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/254))
 - Keep companion flyouts on the same monitor as the widget when you move it to another display. Flyouts assigned to a separate display keep their original placement. Thanks to @hybrid2102. ([#261](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/261))
