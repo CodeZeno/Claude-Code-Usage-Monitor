@@ -192,14 +192,14 @@
           "id": "codex-session-value",
           "name": "codex-session-value",
           "parent": "codex-provider",
-          "render": "1",
+          "render": "!codex.available || codex.five_hour.available",
           "x": "2",
           "y": "18",
           "width": "max(1, canvas.width - 4)",
           "height": "14",
           "content": {
             "type": "text",
-            "template": "{i18n.session_window} {codex.session.display:usage_badge}",
+            "template": "{i18n.session_window} {codex.five_hour.display:usage_badge}",
             "font_family": "Segoe UI",
             "font_size": "min(10, (canvas.width - 4) / 5.5)",
             "weight": "medium",
@@ -216,14 +216,14 @@
           "id": "codex-session-bar",
           "name": "codex session usage",
           "parent": "codex-provider",
-          "render": "codex.session.available",
+          "render": "codex.five_hour.available",
           "x": "4",
           "y": "33",
           "width": "max(1, canvas.width - 8)",
           "height": "3",
           "content": {
             "type": "progress",
-            "value": "codex.session.display",
+            "value": "codex.five_hour.display",
             "direction": "left_to_right",
             "fill": {
               "color": "#4CAF50"
