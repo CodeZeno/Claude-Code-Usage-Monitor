@@ -6,6 +6,8 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+## [2.27.1] - 2026-12-13
+
 ### Changed
 
 - Speed up local tests by trimming repeated theme layouts and polling scenarios. Builds now catch missing provider registrations, conflicting logo assignments and an empty translation catalogue before tests run.
@@ -1807,4 +1809,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
 [2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.26.0
 [2.27.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...v2.27.0
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...HEAD
+[2.27.1]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...v2.27.1
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.1...HEAD
