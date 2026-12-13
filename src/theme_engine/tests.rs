@@ -827,24 +827,6 @@ fn usage_lines_handle_loading_errors_missing_resets_and_language() {
 }
 
 #[test]
-fn built_in_classic_uses_149_geometry() {
-    let theme = ThemeDocument::starter();
-    assert_eq!(theme.id, CLASSIC_THEME_ID);
-    assert_eq!(theme.name, "Classic v1");
-    assert_eq!(theme.validate(), Vec::<String>::new());
-    for (runtime, expected_width) in [
-        (ThemeRuntime::new(true, false, false), 217),
-        (ThemeRuntime::new(true, true, false), 285),
-        (ThemeRuntime::new(true, true, true), 375),
-    ] {
-        assert_eq!(
-            resolve_surface_size(&theme, 0, None, runtime),
-            (expected_width, 46)
-        );
-    }
-}
-
-#[test]
 fn classic_hover_summary_survives_theme_round_trips_and_is_opt_in() {
     let theme = ThemeDocument::starter();
     assert_eq!(
@@ -1056,17 +1038,15 @@ fn classic_stacks_weekly_and_fable_without_a_claude_session() {
         let mut claude = usage.get(ProviderId::Claude).unwrap().clone();
         claude.session.available = session_available;
         usage.insert(ProviderId::Claude, claude);
-        // Include Cursor and OpenCode separately: they have wider slots and
-        // OpenCode intentionally replaces the shared weekly label.
-        for mask in (1usize..1 << ProviderId::ALL.len()).filter(|mask| mask & 1 != 0) {
-            let providers = ProviderSet::from_enabled(
-                ProviderId::ALL
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(index, _)| mask & (1 << index) != 0)
-                    .map(|(_, provider)| provider),
+        // Cover every provider count and isolate the two wider slots.
+        let layouts = (1..=ProviderId::ALL.len())
+            .map(|count| ProviderSet::from_enabled(ProviderId::ALL.into_iter().take(count)))
+            .chain(
+                [ProviderId::Cursor, ProviderId::OpenCode]
+                    .map(|other| ProviderSet::from_enabled([ProviderId::Claude, other])),
             );
-            let provider_count = mask.count_ones() as usize;
+        for providers in layouts {
+            let provider_count = providers.len();
             let runtime = ThemeRuntime::from_providers(providers);
             let (width, height) = resolve_surface_size(&theme, 0, Some(&usage), runtime);
             let canvas = Canvas {
@@ -1117,7 +1097,7 @@ fn classic_stacks_weekly_and_fable_without_a_claude_session() {
                 if provider_count == 1 {
                     assert_eq!(width, 245);
                     assert!(find("weekly-label").is_none());
-                } else if mask == 3 {
+                } else if provider_count == 2 && providers.contains(ProviderId::Codex) {
                     let codex_session = find("codex-session-segments").unwrap();
                     let codex_weekly = find("codex-weekly-segments").unwrap();
                     assert_eq!(codex_session.x, 41.0);
@@ -1837,14 +1817,10 @@ fn floating_card_inset_preserves_content_layout_clipping_and_mouse_targets() {
 fn compact_quad_only_grows_when_the_automatic_floating_card_is_present() {
     let theme: ThemeDocument =
         serde_json::from_str(include_str!("../themes/compact-fluent-quad.json")).unwrap();
-    for mask in 1..(1 << ProviderId::ALL.len()) {
-        let providers = ProviderSet::from_enabled(
-            ProviderId::ALL
-                .into_iter()
-                .enumerate()
-                .filter_map(|(i, p)| (mask & (1 << i) != 0).then_some(p)),
-        );
-        let runtime = ThemeRuntime::from_providers(providers);
+    for runtime in [
+        ThemeRuntime::default(),
+        ThemeRuntime::from_providers(ProviderSet::from_enabled(ProviderId::ALL)),
+    ] {
         let (width, height) = resolve_surface_size(&theme, 0, None, runtime);
         assert_eq!(
             resolve_surface_size(&theme, 0, None, runtime.with_nest(SurfaceNest::Floating)),
@@ -2446,8 +2422,8 @@ fn starter_adapts_width_segments_and_collapsed_provider_rows() {
             2,
         ),
     ] {
-        assert_eq!(resolve_surface_size(&theme, 0, None, runtime), (width, 46));
         let (canvas_width, canvas_height) = resolve_surface_size(&theme, 0, None, runtime);
+        assert_eq!((canvas_width, canvas_height), (width, 46));
         let canvas = Canvas {
             width: canvas_width,
             width_expression: Some(surface.width.clone()),
@@ -4159,7 +4135,14 @@ fn stacked_rows_draws_one_joined_row_per_reported_limit_and_hover_opens_its_flyo
         lengths
     };
     let runtime = ThemeRuntime::new(true, true, false);
-    for bits in 0..512u16 {
+    // Each block lays out its own rows. Exercise every subset independently,
+    // then check both blocks together with uneven and full stacks.
+    let claude_only = 0..64u16;
+    let codex_only = (1..8).map(|mask| mask << 6);
+    for bits in claude_only
+        .chain(codex_only)
+        .chain([0b010_100_101, 0b111_111_111])
+    {
         let flag = |bit: u16| bits & (1 << bit) != 0;
         let claude_rows = (0..6).filter(|bit| flag(*bit)).count();
         let codex_rows = (6..9).filter(|bit| flag(*bit)).count();

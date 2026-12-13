@@ -6,6 +6,10 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Changed
+
+- Speed up local tests by trimming repeated theme layouts and polling scenarios. Builds now catch missing provider registrations, conflicting logo assignments and an empty translation catalogue before tests run.
+
 ### Fixed
 
 - Stop Stacked Rows flyouts from flashing open and closed when they overlap the pointer on a floating widget. ([#263](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/263))

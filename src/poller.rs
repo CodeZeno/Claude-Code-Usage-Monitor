@@ -176,18 +176,6 @@ pub fn carry_forward_failures(
     merged
 }
 
-#[cfg(test)]
-fn poll_with(
-    enabled_providers: ProviderSet,
-    mut poll_provider: impl FnMut(ProviderId) -> Result<UsageData, PollError>,
-) -> Result<AppUsageData, PollFailure> {
-    let results = enabled_providers
-        .iter()
-        .map(|provider| (provider, poll_provider(provider)))
-        .collect::<Vec<_>>();
-    merge_poll_results(enabled_providers, results)
-}
-
 const MAX_CONCURRENT_PROVIDER_POLLS: usize = 3;
 
 #[cfg(test)]
@@ -299,7 +287,7 @@ struct ProviderPoller {
     credential_watch: fn(bool) -> CredentialWatchSnapshot,
 }
 
-const PROVIDER_POLLERS: [ProviderPoller; 8] = [
+const PROVIDER_POLLERS: [ProviderPoller; ProviderId::ALL.len()] = [
     ProviderPoller {
         id: ProviderId::Claude,
         poll: claude::poll_claude_code,
@@ -341,6 +329,18 @@ const PROVIDER_POLLERS: [ProviderPoller; 8] = [
         credential_watch: mistral::credential_watch_snapshot,
     },
 ];
+
+// One registration per provider, in ProviderId::ALL order.
+const _: () = {
+    let mut i = 0;
+    while i < PROVIDER_POLLERS.len() {
+        assert!(
+            PROVIDER_POLLERS[i].id as usize == ProviderId::ALL[i] as usize,
+            "missing or out-of-order provider poller"
+        );
+        i += 1;
+    }
+};
 
 fn provider_poller(provider: ProviderId) -> Option<&'static ProviderPoller> {
     PROVIDER_POLLERS.iter().find(|poller| poller.id == provider)

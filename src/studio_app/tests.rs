@@ -1457,11 +1457,6 @@ fn searchable_dropdown_filter_is_case_insensitive_and_matches_partial_names() {
 }
 
 #[test]
-fn live_apply_starts_disabled() {
-    const { assert!(!DEFAULT_LIVE_APPLY) };
-}
-
-#[test]
 fn dirty_theme_defers_theme_switch_until_the_user_decides() {
     let mut app = app_with_surfaces(vec![root("alpha")]);
     let requested = PathBuf::from("another-theme.json");

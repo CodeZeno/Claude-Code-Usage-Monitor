@@ -117,88 +117,29 @@ fn iso8601_parser_validates_calendar_and_time_fields() {
 }
 
 #[test]
-fn every_registered_provider_has_a_poller() {
-    for provider in ProviderId::ALL {
-        assert!(
-            provider_poller(provider).is_some(),
-            "{} is missing a poller registration",
-            provider.descriptor().key
-        );
+fn a_failed_provider_does_not_block_successful_readings() {
+    use ProviderId::{Antigravity, Claude, Codex, Cursor, OpenCode};
+
+    for (failed, error, working) in [
+        (Claude, PollError::AuthRequired, Codex),
+        (Codex, PollError::RequestFailed, Claude),
+        (Antigravity, PollError::NoCredentials, Codex),
+        (OpenCode, PollError::NoCredentials, Codex),
+        (Cursor, PollError::NoCredentials, Codex),
+    ] {
+        let enabled = ProviderSet::from_enabled([failed, working]);
+        let data = poll_concurrently_with(enabled, |provider| {
+            if provider == failed {
+                return Err(error);
+            }
+            assert_eq!(provider, working, "polled a disabled provider");
+            Ok(usage_with_session_percent(42.0))
+        })
+        .unwrap();
+
+        assert!(data.get(failed).is_none(), "{failed:?}");
+        assert_eq!(data.get(working).unwrap().session.percentage, 42.0);
     }
-}
-
-#[test]
-fn claude_failure_does_not_block_codex_when_both_are_enabled() {
-    let data = poll_with(
-        ProviderSet::from_enabled([ProviderId::Claude, ProviderId::Codex]),
-        |provider| match provider {
-            ProviderId::Claude => Err(PollError::AuthRequired),
-            ProviderId::Codex => Ok(usage_with_session_percent(42.0)),
-            ProviderId::Antigravity => unreachable!("antigravity is disabled"),
-            ProviderId::OpenCode => unreachable!("OpenCode is disabled"),
-            ProviderId::Cursor => unreachable!("Cursor is disabled"),
-            ProviderId::Grok => unreachable!("Grok is disabled"),
-            ProviderId::Copilot => unreachable!("Copilot is disabled"),
-            ProviderId::Mistral => unreachable!("Mistral is disabled"),
-        },
-    )
-    .expect("codex data should keep the poll successful");
-
-    assert!(data.get(ProviderId::Claude).is_none());
-    assert_eq!(
-        data.get(ProviderId::Codex).unwrap().session.percentage,
-        42.0
-    );
-}
-
-#[test]
-fn codex_failure_does_not_block_claude_when_both_are_enabled() {
-    let data = poll_with(
-        ProviderSet::from_enabled([ProviderId::Claude, ProviderId::Codex]),
-        |provider| match provider {
-            ProviderId::Claude => Ok(usage_with_session_percent(64.0)),
-            ProviderId::Codex => Err(PollError::RequestFailed),
-            ProviderId::Antigravity => unreachable!("antigravity is disabled"),
-            ProviderId::OpenCode => unreachable!("OpenCode is disabled"),
-            ProviderId::Cursor => unreachable!("Cursor is disabled"),
-            ProviderId::Grok => unreachable!("Grok is disabled"),
-            ProviderId::Copilot => unreachable!("Copilot is disabled"),
-            ProviderId::Mistral => unreachable!("Mistral is disabled"),
-        },
-    )
-    .expect("claude data should keep the poll successful");
-
-    assert_eq!(
-        data.get(ProviderId::Claude).unwrap().session.percentage,
-        64.0
-    );
-    assert!(data.get(ProviderId::Codex).is_none());
-}
-
-#[test]
-fn returns_first_error_when_no_enabled_provider_succeeds() {
-    let error = poll_with(
-        ProviderSet::from_enabled(ProviderId::ALL),
-        |provider| match provider {
-            ProviderId::Claude => Err(PollError::AuthRequired),
-            ProviderId::Codex => Err(PollError::RequestFailed),
-            ProviderId::Antigravity => Err(PollError::NoCredentials),
-            ProviderId::OpenCode => Err(PollError::NoCredentials),
-            ProviderId::Cursor => Err(PollError::NoCredentials),
-            ProviderId::Grok => Err(PollError::NoCredentials),
-            ProviderId::Copilot => Err(PollError::NoCredentials),
-            ProviderId::Mistral => Err(PollError::NoCredentials),
-        },
-    )
-    .expect_err("all-provider failure should return an error");
-
-    assert_eq!(
-        error,
-        PollFailure {
-            provider: ProviderId::Claude,
-            error: PollError::AuthRequired,
-        }
-    );
 }
 
 #[test]
@@ -274,18 +215,24 @@ fn concurrent_polling_is_bounded_and_preserves_results() {
 
 #[test]
 fn concurrent_polling_reports_the_first_provider_error_deterministically() {
-    let error = poll_concurrently_with(
-        ProviderSet::from_enabled([ProviderId::Claude, ProviderId::Codex]),
-        |provider| {
-            if provider == ProviderId::Claude {
-                std::thread::sleep(Duration::from_millis(20));
-                Err(PollError::AuthRequired)
-            } else {
-                Err(PollError::RequestFailed)
-            }
-        },
-    )
-    .expect_err("both provider polls should fail");
+    // Hold Claude until a worker has already submitted another failure and
+    // picked up a job beyond the first batch.
+    let (release, wait) = std::sync::mpsc::channel();
+    let wait = std::sync::Mutex::new(wait);
+    let error = poll_concurrently_with(ProviderSet::from_enabled(ProviderId::ALL), |provider| {
+        if provider == ProviderId::Claude {
+            wait.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            return Err(PollError::AuthRequired);
+        }
+        if provider == ProviderId::ALL[MAX_CONCURRENT_PROVIDER_POLLS] {
+            release.send(()).unwrap();
+        }
+        Err(PollError::RequestFailed)
+    })
+    .expect_err("all provider polls should fail");
 
     assert_eq!(
         error,
@@ -293,73 +240,6 @@ fn concurrent_polling_reports_the_first_provider_error_deterministically() {
             provider: ProviderId::Claude,
             error: PollError::AuthRequired,
         }
-    );
-}
-
-#[test]
-fn antigravity_failure_does_not_block_codex_when_both_are_enabled() {
-    let data = poll_with(
-        ProviderSet::from_enabled([ProviderId::Codex, ProviderId::Antigravity]),
-        |provider| match provider {
-            ProviderId::Claude => unreachable!("claude code is disabled"),
-            ProviderId::Codex => Ok(usage_with_session_percent(42.0)),
-            ProviderId::Antigravity => Err(PollError::NoCredentials),
-            ProviderId::OpenCode => unreachable!("OpenCode is disabled"),
-            ProviderId::Cursor => unreachable!("Cursor is disabled"),
-            ProviderId::Grok => unreachable!("Grok is disabled"),
-            ProviderId::Copilot => unreachable!("Copilot is disabled"),
-            ProviderId::Mistral => unreachable!("Mistral is disabled"),
-        },
-    )
-    .expect("codex data should keep the poll successful");
-
-    assert!(data.get(ProviderId::Antigravity).is_none());
-    assert_eq!(
-        data.get(ProviderId::Codex).unwrap().session.percentage,
-        42.0
-    );
-}
-
-#[test]
-fn opencode_failure_does_not_block_codex_when_both_are_enabled() {
-    let data = poll_with(
-        ProviderSet::from_enabled([ProviderId::Codex, ProviderId::OpenCode]),
-        |provider| match provider {
-            ProviderId::Claude => unreachable!("Claude Code is disabled"),
-            ProviderId::Codex => Ok(usage_with_session_percent(42.0)),
-            ProviderId::Antigravity => unreachable!("Antigravity is disabled"),
-            ProviderId::OpenCode => Err(PollError::NoCredentials),
-            ProviderId::Cursor => unreachable!("Cursor is disabled"),
-            ProviderId::Grok => unreachable!("Grok is disabled"),
-            ProviderId::Copilot => unreachable!("Copilot is disabled"),
-            ProviderId::Mistral => unreachable!("Mistral is disabled"),
-        },
-    )
-    .expect("Codex data should keep the poll successful");
-
-    assert!(data.get(ProviderId::OpenCode).is_none());
-    assert_eq!(
-        data.get(ProviderId::Codex).unwrap().session.percentage,
-        42.0
-    );
-}
-
-#[test]
-fn cursor_failure_does_not_block_codex_when_both_are_enabled() {
-    let data = poll_with(
-        ProviderSet::from_enabled([ProviderId::Codex, ProviderId::Cursor]),
-        |provider| match provider {
-            ProviderId::Codex => Ok(usage_with_session_percent(42.0)),
-            ProviderId::Cursor => Err(PollError::NoCredentials),
-            _ => unreachable!("provider is disabled"),
-        },
-    )
-    .expect("Codex data should keep the poll successful");
-
-    assert!(data.get(ProviderId::Cursor).is_none());
-    assert_eq!(
-        data.get(ProviderId::Codex).unwrap().session.percentage,
-        42.0
     );
 }
 
@@ -1189,26 +1069,6 @@ fn every_provider_meets_the_contract() {
         "provider contract problems:\n  {}",
         problems.join("\n  ")
     );
-}
-
-#[test]
-fn provider_identifiers_are_unique() {
-    use std::collections::BTreeSet;
-    let descriptors = crate::providers::PROVIDER_DESCRIPTORS;
-    let count = descriptors.len();
-    assert_eq!(ProviderId::ALL.len(), count);
-    for (index, provider) in ProviderId::ALL.into_iter().enumerate() {
-        assert_eq!(descriptors[index].id, provider, "descriptor order");
-    }
-    let keys: BTreeSet<_> = descriptors.iter().map(|d| d.key).collect();
-    let cache_keys: BTreeSet<_> = descriptors.iter().map(|d| d.cache_key).collect();
-    let commands: BTreeSet<_> = descriptors
-        .iter()
-        .map(|d| d.native_menu_command_id)
-        .collect();
-    assert_eq!(keys.len(), count, "provider keys must be unique");
-    assert_eq!(cache_keys.len(), count, "cache keys must be unique");
-    assert_eq!(commands.len(), count, "menu command ids must be unique");
 }
 
 #[test]

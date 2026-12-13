@@ -61,7 +61,7 @@ pub(crate) const GITHUB_MARK_GLYPH: char = '\u{f000}';
 /// font at the next free codepoint and extending this match, which the compiler
 /// asks for. `every_brand_mark_rasterizes_from_the_lucide_family` then checks
 /// that the glyph actually arrived.
-pub(crate) fn provider_mark_glyph(provider: ProviderId) -> char {
+pub(crate) const fn provider_mark_glyph(provider: ProviderId) -> char {
     match provider {
         ProviderId::Claude => '\u{f001}',
         ProviderId::Codex => '\u{f002}',
@@ -73,6 +73,23 @@ pub(crate) fn provider_mark_glyph(provider: ProviderId) -> char {
         ProviderId::Mistral => '\u{f008}',
     }
 }
+
+const _: () = {
+    let mut i = 0;
+    while i < ProviderId::ALL.len() {
+        let mark = provider_mark_glyph(ProviderId::ALL[i]);
+        assert!(mark != GITHUB_MARK_GLYPH, "provider shares the GitHub mark");
+        let mut j = 0;
+        while j < i {
+            assert!(
+                mark != provider_mark_glyph(ProviderId::ALL[j]),
+                "providers share a mark"
+            );
+            j += 1;
+        }
+        i += 1;
+    }
+};
 
 /// Installs the shared fonts, palette, widget visuals, and spacing used by the UI.
 pub(crate) fn configure_style(context: &egui::Context, language: LanguageId) {
@@ -420,19 +437,5 @@ mod tests {
                 "the {name} mark rasterized blank"
             );
         }
-    }
-
-    /// Two providers sharing a codepoint would quietly draw the same logo.
-    #[test]
-    fn provider_marks_are_distinct() {
-        let mut marks = ProviderId::ALL
-            .into_iter()
-            .map(provider_mark_glyph)
-            .chain(std::iter::once(GITHUB_MARK_GLYPH))
-            .collect::<Vec<_>>();
-        let total = marks.len();
-        marks.sort_unstable();
-        marks.dedup();
-        assert_eq!(marks.len(), total, "two marks share a codepoint");
     }
 }

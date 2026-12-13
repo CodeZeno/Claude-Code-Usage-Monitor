@@ -136,6 +136,7 @@ fn build_locales() {
             generated.push_str(&format!("{field}: {value:?},\n"));
         }
         generated.push_str("},\ntranslations: &[");
+        // Emit the BTreeMap in key order for LanguageId::text's binary search.
         for (key, value) in &locale.translations {
             generated.push_str(&format!("({key:?}, {value:?}),"));
         }
@@ -218,6 +219,10 @@ fn validate_locales(locales: &[LocaleSource]) {
         .keys()
         .cloned()
         .collect::<BTreeSet<_>>();
+    assert!(
+        !translation_keys.is_empty(),
+        "English translation catalogue is empty"
+    );
     let mut codes = BTreeSet::new();
     let mut orders = BTreeSet::new();
     let mut patterns = BTreeSet::new();

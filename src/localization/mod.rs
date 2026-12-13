@@ -406,23 +406,4 @@ mod tests {
         assert_eq!(LanguageId::from_code("zh-HK").unwrap().code(), "zh-TW");
         assert_eq!(LanguageId::from_code("zh-SG").unwrap().code(), "zh-CN");
     }
-
-    #[test]
-    fn generated_translation_catalogues_are_sorted_and_complete() {
-        let expected_keys = LanguageId::English.locale().translations.len();
-        assert!(expected_keys > 0);
-
-        for language in LanguageId::ALL {
-            let translations = language.locale().translations;
-            assert_eq!(translations.len(), expected_keys, "{}", language.code());
-            assert!(
-                translations.windows(2).all(|pair| pair[0].0 < pair[1].0),
-                "{} translations are not sorted",
-                language.code()
-            );
-            assert!(translations
-                .iter()
-                .all(|(_, value)| !value.trim().is_empty()));
-        }
-    }
 }

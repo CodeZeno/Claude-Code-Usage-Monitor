@@ -119,11 +119,16 @@ cargo build --locked --release
 ./tests/Test-Repository.ps1
 ```
 
-Add regression coverage for behavior changes where practical, using dummy data
-instead of real credentials or live provider requests. For UI changes, manually
-check the affected dashboard or taskbar behavior and include redacted screenshots
-when helpful; dashboard pages also have [snapshot tests](#dashboard-changes). For documentation-only changes, check links and formatting;
-compiling the application is not necessary.
+Add regression coverage for behavior changes where practical. Each new test
+should catch a realistic bug that existing checks would miss. Prefer a
+compile-time or build-time check for rules about fixed data. When only the
+input changes, add a case to the existing test. Use dummy data instead of
+real credentials or live provider requests.
+
+For UI changes, manually check the affected dashboard or taskbar behavior and
+include redacted screenshots when helpful. Dashboard pages also have
+[snapshot tests](#dashboard-changes). For documentation-only changes, check
+links and formatting. Compiling the application is not necessary.
 
 ### Theme changes
 
