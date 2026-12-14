@@ -6,6 +6,12 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Changed
+
+- Update `zip` from 9.8.2 to 9.9.0. ([#249](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/249))
+- Update `lucide-icons` from 1.78.0 to 1.89.0. ([#258](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/258))
+- Update `ureq` from 3.5.2 to 3.6.0. ([#259](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/259))
+
 ## [2.27.1] - 2026-12-13
 
 ### Changed
