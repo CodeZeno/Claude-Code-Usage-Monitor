@@ -6,6 +6,10 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Added
+
+- Show prepaid Grok credits once the included pool runs out and the balance starts falling. The gauge uses the first balance seen or the balance after a top-up. Thanks to @russbits. ([#196](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/196))
+
 ### Changed
 
 - Update `zip` from 9.8.2 to 9.9.0. ([#249](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/249))
