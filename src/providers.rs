@@ -136,6 +136,9 @@ pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; ProviderId::ALL.len()] = [
             CredentialSource::UserSupplied(
                 "%APPDATA%/opencode-go/config.json or OPENCODE_GO_CONFIG_FILE",
             ),
+            CredentialSource::SignInFile(
+                "opencode-console/credential.json under XDG_DATA_HOME or ~/.local/share (OpenCode Console CLI)",
+            ),
         ],
     },
     ProviderDescriptor {

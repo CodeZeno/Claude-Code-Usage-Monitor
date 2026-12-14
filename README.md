@@ -73,13 +73,15 @@ In the default theme, left-click a provider tray icon to show or hide the widget
 | Claude Code | Sign in with the Claude Code CLI or desktop app. Windows and WSL credentials are detected automatically. |
 | Codex | Install and sign in to the Codex CLI, then enable Codex in **Providers**. |
 | Google Antigravity | Sign in to Antigravity, then enable it in **Providers**. |
-| OpenCode Go | Connect an OpenCode Go account, configure the credentials described below, then enable OpenCode in **Providers**. |
+| OpenCode Go | Sign in to the OpenCode Console CLI with your Go workspace, then enable OpenCode in **Providers**. |
 | Cursor | Sign in to Cursor, then enable it in **Providers**. The local session is detected automatically. |
 | Grok Build | Run `grok login` in the Grok Build CLI, then enable Grok in **Providers**. The signed-in session is detected automatically. |
 | GitHub Copilot | Sign in with the Copilot CLI (`copilot`, then `/login`) or the GitHub CLI (`gh auth login`), then enable Copilot in **Providers**. The stored login is detected automatically. |
 | Mistral Vibe | Run `vibe` and sign in when it asks, then enable Mistral in **Providers**. The stored key is detected automatically. |
 
-For OpenCode Go, set `OPENCODE_GO_WORKSPACE_ID` and `OPENCODE_GO_AUTH_COOKIE`, or create `%APPDATA%\opencode-go\config.json`:
+For OpenCode Go, the monitor can read the existing OAuth sign-in for the official OpenCode Console at `https://opencode.ai/console`. The CLI owns and refreshes that sign-in. It stores it in `opencode-console/credential.json` under `XDG_DATA_HOME` or, by default, `~/.local/share`. If the session expires, sign in again with the CLI.
+
+Existing configurations take precedence over the CLI login. The monitor checks `OPENCODE_GO_WORKSPACE_ID` with `OPENCODE_GO_AUTH_COOKIE` first, then saved dashboard settings such as `%APPDATA%\opencode-go\config.json`. The existing configuration format is shown below.
 
 ```json
 {

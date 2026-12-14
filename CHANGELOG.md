@@ -8,6 +8,7 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ### Added
 
+- Use your existing OpenCode Console CLI sign-in for OpenCode Go without copying a browser cookie. Existing cookie settings still take priority. Thanks to @bsmely. ([#230](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/230))
 - Show prepaid Grok credits once the included pool runs out and the balance starts falling. The gauge uses the first balance seen or the balance after a top-up. Thanks to @russbits. ([#196](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/196))
 
 ### Changed
