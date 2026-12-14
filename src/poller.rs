@@ -105,7 +105,9 @@ pub fn poll(
     } else {
         poll_concurrently_with_progress(
             enabled_providers,
-            |provider| retry_after::with_manual_refresh(force, || poll_provider(provider)),
+            |provider| {
+                retry_after::with_manual_refresh(force, || poll_provider(provider, previous))
+            },
             on_progress,
         )
     }
@@ -174,18 +176,6 @@ pub fn carry_forward_failures(
         }
     }
     merged
-}
-
-#[cfg(test)]
-fn poll_with(
-    enabled_providers: ProviderSet,
-    mut poll_provider: impl FnMut(ProviderId) -> Result<UsageData, PollError>,
-) -> Result<AppUsageData, PollFailure> {
-    let results = enabled_providers
-        .iter()
-        .map(|provider| (provider, poll_provider(provider)))
-        .collect::<Vec<_>>();
-    merge_poll_results(enabled_providers, results)
 }
 
 const MAX_CONCURRENT_PROVIDER_POLLS: usize = 3;
@@ -286,6 +276,7 @@ mod codex;
 mod copilot;
 mod cursor;
 mod grok;
+mod mistral;
 mod opencode;
 mod retry_after;
 mod windows_credentials;
@@ -294,34 +285,34 @@ pub use retry_after::retry_delay_ms;
 
 struct ProviderPoller {
     id: ProviderId,
-    poll: fn() -> Result<UsageData, PollError>,
+    poll: fn(Option<&UsageData>) -> Result<UsageData, PollError>,
     credential_watch: fn(bool) -> CredentialWatchSnapshot,
 }
 
-const PROVIDER_POLLERS: [ProviderPoller; 7] = [
+const PROVIDER_POLLERS: [ProviderPoller; ProviderId::ALL.len()] = [
     ProviderPoller {
         id: ProviderId::Claude,
-        poll: claude::poll_claude_code,
+        poll: |_| claude::poll_claude_code(),
         credential_watch: claude::credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Codex,
-        poll: codex::poll_codex,
+        poll: |_| codex::poll_codex(),
         credential_watch: codex_credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Antigravity,
-        poll: antigravity::poll_antigravity,
+        poll: |_| antigravity::poll_antigravity(),
         credential_watch: antigravity_credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::OpenCode,
-        poll: opencode::poll_opencode,
+        poll: |_| opencode::poll_opencode(),
         credential_watch: opencode::credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Cursor,
-        poll: cursor::poll_cursor,
+        poll: |_| cursor::poll_cursor(),
         credential_watch: cursor::credential_watch_snapshot,
     },
     ProviderPoller {
@@ -331,19 +322,39 @@ const PROVIDER_POLLERS: [ProviderPoller; 7] = [
     },
     ProviderPoller {
         id: ProviderId::Copilot,
-        poll: copilot::poll_copilot,
+        poll: |_| copilot::poll_copilot(),
         credential_watch: copilot::credential_watch_snapshot,
     },
+    ProviderPoller {
+        id: ProviderId::Mistral,
+        poll: |_| mistral::poll_mistral(),
+        credential_watch: mistral::credential_watch_snapshot,
+    },
 ];
+
+// One registration per provider, in ProviderId::ALL order.
+const _: () = {
+    let mut i = 0;
+    while i < PROVIDER_POLLERS.len() {
+        assert!(
+            PROVIDER_POLLERS[i].id as usize == ProviderId::ALL[i] as usize,
+            "missing or out-of-order provider poller"
+        );
+        i += 1;
+    }
+};
 
 fn provider_poller(provider: ProviderId) -> Option<&'static ProviderPoller> {
     PROVIDER_POLLERS.iter().find(|poller| poller.id == provider)
 }
 
-fn poll_provider(provider: ProviderId) -> Result<UsageData, PollError> {
+fn poll_provider(
+    provider: ProviderId,
+    previous: Option<&AppUsageData>,
+) -> Result<UsageData, PollError> {
     provider_poller(provider)
         .ok_or(PollError::RequestFailed)
-        .and_then(|poller| (poller.poll)())
+        .and_then(|poller| (poller.poll)(previous.and_then(|data| data.get(provider))))
 }
 
 pub fn credential_watch_snapshot(mode: CredentialWatchMode) -> CredentialWatchSnapshot {
@@ -364,6 +375,10 @@ fn antigravity_credential_watch_snapshot(_all_sources: bool) -> CredentialWatchS
     vec![antigravity::antigravity_credential_watch_signature()]
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the one place this module creates its HTTP agent"
+)]
 fn build_agent() -> Result<ureq::Agent, PollError> {
     static AGENT: OnceLock<Result<ureq::Agent, PollError>> = OnceLock::new();
     // Agent clones share their connection pool, cookies, and TLS configuration.
@@ -577,6 +592,23 @@ pub fn is_past_reset(data: &UsageData) -> bool {
 
 pub fn app_is_past_reset(data: &AppUsageData) -> bool {
     data.all_usage().any(is_past_reset)
+}
+
+/// Parses a saved response body for `provider` with that provider's own
+/// parser. A new provider does not compile here until it has one; see the
+/// provider contract test in `tests`.
+#[cfg(test)]
+fn usage_from_fixture(provider: ProviderId, body: &str) -> Option<UsageData> {
+    match provider {
+        ProviderId::Claude => claude::usage_from_fixture(body),
+        ProviderId::Codex => codex::usage_from_fixture(body),
+        ProviderId::Antigravity => antigravity::usage_from_fixture(body),
+        ProviderId::OpenCode => opencode::usage_from_fixture(body),
+        ProviderId::Cursor => cursor::usage_from_fixture(body),
+        ProviderId::Grok => grok::usage_from_fixture(body),
+        ProviderId::Copilot => copilot::usage_from_fixture(body),
+        ProviderId::Mistral => mistral::usage_from_fixture(body),
+    }
 }
 
 #[cfg(test)]

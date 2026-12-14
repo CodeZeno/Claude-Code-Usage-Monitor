@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::windows::process::CommandExt;
@@ -45,12 +47,15 @@ use semver::Version;
 pub enum InstallChannel {
     Portable,
     Winget,
+    Chocolatey,
 }
 
 #[derive(Debug)]
 pub enum UpdateCheckResult {
     UpToDate,
     Available(AvailableUpdate),
+    /// The package manager owns updates; no online check was performed.
+    ManagedExternally,
 }
 
 #[derive(Clone, Debug)]
@@ -117,6 +122,7 @@ fn parse_apply_update_args(
 
 pub fn current_install_channel() -> InstallChannel {
     match std::env::current_exe() {
+        Ok(path) if is_chocolatey_install_path(&path) => InstallChannel::Chocolatey,
         Ok(path) if is_winget_install_path(&path) => InstallChannel::Winget,
         _ => InstallChannel::Portable,
     }
@@ -134,6 +140,7 @@ fn check_channel_updates(
     // Query only the installation's source. WinGet publication can lag GitHub,
     // and neither source's availability should depend on the other one.
     match channel {
+        InstallChannel::Chocolatey => Ok(UpdateCheckResult::ManagedExternally),
         InstallChannel::Portable => Ok(match github()? {
             Some(release) => UpdateCheckResult::Available(AvailableUpdate::Release(release)),
             None => UpdateCheckResult::UpToDate,
@@ -183,7 +190,19 @@ pub fn begin_winget_update() -> Result<(), String> {
     Ok(())
 }
 
+fn ensure_self_update_channel(channel: InstallChannel) -> Result<(), String> {
+    // Replacing a package-managed executable would desynchronize the manager's
+    // recorded version and checksum, so only portable copies update themselves.
+    match channel {
+        InstallChannel::Portable => Ok(()),
+        InstallChannel::Winget | InstallChannel::Chocolatey => {
+            Err("This installation must be updated through its package manager.".into())
+        }
+    }
+}
+
 pub fn begin_self_update(release: &ReleaseDescriptor) -> Result<(), String> {
+    ensure_self_update_channel(current_install_channel())?;
     let current_exe =
         std::env::current_exe().map_err(|e| format!("Unable to locate current executable: {e}"))?;
     ensure_target_location_writable(&current_exe)?;
@@ -269,6 +288,10 @@ fn fetch_latest_release() -> Result<Option<ReleaseDescriptor>, String> {
     release_descriptor(release, env!("CARGO_PKG_VERSION"))
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the one place this module creates its HTTP agent"
+)]
 fn build_agent() -> Result<ureq::Agent, String> {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::NativeTls)
@@ -283,18 +306,38 @@ fn build_agent() -> Result<ureq::Agent, String> {
 }
 
 fn replace_target_binary(target: &Path, source: &Path) -> Result<(), String> {
+    replace_target_binary_with_retries(target, source, 60, Duration::from_millis(500))
+}
+
+fn replace_target_binary_with_retries(
+    target: &Path,
+    source: &Path,
+    attempts: u32,
+    delay: Duration,
+) -> Result<(), String> {
     let backup_path = backup_path_for(target);
     let mut last_error = None;
 
-    for _ in 0..60 {
-        let _ = std::fs::remove_file(&backup_path);
+    for _ in 0..attempts {
+        // The backup may be the only copy of the installed exe (a failed
+        // restore, or an earlier interrupted update); drop it only while the
+        // target itself is still in place.
+        if target.exists() {
+            let _ = std::fs::remove_file(&backup_path);
+        } else if backup_path.exists() {
+            return Err(format!(
+                "Unable to replace {}. The previous version is kept at {}.",
+                target.display(),
+                backup_path.display()
+            ));
+        }
 
         let renamed_existing = match std::fs::rename(target, &backup_path) {
             Ok(()) => true,
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => {
                 last_error = Some(error);
-                std::thread::sleep(Duration::from_millis(500));
+                std::thread::sleep(delay);
                 continue;
             }
         };
@@ -305,15 +348,22 @@ fn replace_target_binary(target: &Path, source: &Path) -> Result<(), String> {
                 return Ok(());
             }
             Err(error) => {
-                last_error = Some(error);
                 let _ = std::fs::remove_file(target);
                 if renamed_existing {
-                    let _ = std::fs::rename(&backup_path, target);
+                    if let Err(restore_error) = std::fs::rename(&backup_path, target) {
+                        return Err(format!(
+                            "Unable to replace {}: {error}. Restoring the previous version \
+                             failed ({restore_error}); it is kept at {}.",
+                            target.display(),
+                            backup_path.display()
+                        ));
+                    }
                 }
+                last_error = Some(error);
             }
         }
 
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(delay);
     }
 
     Err(format!(
@@ -354,6 +404,8 @@ fn wait_for_process_exit(pid: u32, timeout: Duration) -> Result<(), String> {
         return Ok(());
     }
 
+    // SAFETY: OpenProcess takes no pointers; the handle it returns is owned here, waited on
+    // while open and closed exactly once before the result is inspected.
     unsafe {
         let handle = OpenProcess(PROCESS_SYNCHRONIZE, false, pid)
             .map_err(|e| format!("Unable to monitor the running app process: {e}"))?;
@@ -535,6 +587,15 @@ fn user_agent() -> &'static str {
     concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"))
 }
 
+fn is_chocolatey_install_path(path: &Path) -> bool {
+    // The package ships this marker next to the real executable. Unlike an
+    // environment-variable check, it also works with custom Chocolatey roots
+    // and when Explorer has not inherited ChocolateyInstall after installation.
+    path.parent()
+        .and_then(|parent| std::fs::read_to_string(parent.join("chocolatey-package")).ok())
+        .is_some_and(|marker| marker.trim() == "claude-code-usage-monitor")
+}
+
 fn is_winget_install_path(path: &Path) -> bool {
     let normalized_path = normalize_path(path);
     winget_install_roots()
@@ -593,6 +654,8 @@ fn normalize_path(path: &Path) -> String {
 }
 
 fn show_error_message(title: &str, message: &str) {
+    // SAFETY: both wide strings are NUL-terminated locals that live until MessageBoxW
+    // returns; a null owner window is allowed.
     unsafe {
         let title_wide = wide_str(title);
         let message_wide = wide_str(message);

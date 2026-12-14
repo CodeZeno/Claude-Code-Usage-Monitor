@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -118,6 +120,9 @@ pub fn present(hwnd: HWND, rendered: &RenderedTheme) -> Result<(), String> {
     if rendered.width == 0 || rendered.height == 0 {
         return Err("desktop surface has no pixels".into());
     }
+    if rendered.pixels.len() < rendered.width as usize * rendered.height as usize {
+        return Err("desktop surface pixels do not fill its size".into());
+    }
     PRESENTERS.with(|presenters| {
         let mut presenters = presenters.borrow_mut();
         let key = hwnd.0 as isize;
@@ -128,11 +133,17 @@ pub fn present(hwnd: HWND, rendered: &RenderedTheme) -> Result<(), String> {
             presenters.remove(&key);
         }
         if let std::collections::hash_map::Entry::Vacant(entry) = presenters.entry(key) {
+            // SAFETY: `create` passes only its own locals to D3D11, DXGI and DirectComposition;
+            // `hwnd` is validated by CreateTargetForHwnd. The resulting COM objects stay on
+            // this window thread in the thread-local map.
             let presenter =
                 unsafe { DesktopPresenter::create(hwnd, rendered.width, rendered.height) }
                     .map_err(|error| format!("DirectComposition setup failed: {error}"))?;
             entry.insert(presenter);
         }
+        // SAFETY: the presenter was created on this thread with `rendered`'s width and height
+        // (a size change recreates it above), so UpdateSubresource reads `width * 4` bytes per
+        // row for `height` rows, which `rendered.pixels` holds (checked above).
         unsafe { presenters[&key].present(rendered) }
             .map_err(|error| format!("DirectComposition present failed: {error}"))
     })
@@ -146,4 +157,21 @@ pub fn remove(hwnd: HWND) {
 
 pub fn clear() {
     PRESENTERS.with(|presenters| presenters.borrow_mut().clear());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_pixels_that_do_not_fill_the_surface() {
+        let rendered = RenderedTheme {
+            width: 2,
+            height: 2,
+            pixels: vec![0; 3],
+            warnings: Vec::new(),
+        };
+        let error = present(HWND::default(), &rendered).unwrap_err();
+        assert!(error.contains("do not fill"), "{error}");
+    }
 }

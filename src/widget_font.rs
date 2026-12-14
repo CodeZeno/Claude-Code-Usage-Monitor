@@ -4,6 +4,7 @@
 //! "Segoe UI". Load the installed files under a private family name so opting
 //! out of the Windows font actually bypasses that substitution. The original
 //! files and system settings are never changed or redistributed.
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -38,6 +39,20 @@ pub(crate) fn segoe_ui_family(weight: i32) -> &'static str {
     }
 }
 
+/// GDI family of the dashboard's provider brand marks, loaded privately for
+/// theme provider-mark layers. The font holds only private-use codepoints.
+pub(crate) fn brand_mark_family() -> &'static str {
+    static LOADED: OnceLock<bool> = OnceLock::new();
+    LOADED.get_or_init(|| {
+        let loaded = register_bytes(crate::ui::theme::BRAND_MARK_FONT_BYTES);
+        if !loaded {
+            crate::diagnose::log("unable to load the brand mark font for theme provider marks");
+        }
+        loaded
+    });
+    "Brand Marks"
+}
+
 fn register_face(path: &std::path::Path) -> bool {
     let Ok(mut bytes) = std::fs::read(path) else {
         return false;
@@ -45,12 +60,18 @@ fn register_face(path: &std::path::Path) -> bool {
     if rename_family(&mut bytes).is_none() {
         return false;
     }
+    register_bytes(&bytes)
+}
+
+fn register_bytes(bytes: &[u8]) -> bool {
     let Ok(size) = u32::try_from(bytes.len()) else {
         return false;
     };
     let mut count = 0;
     // Windows copies the buffer. These non-enumerable resources remain private
     // to this process and Windows releases them when the process exits.
+    // SAFETY: `bytes` is a live slice of `size` bytes for the call (Windows copies it), the
+    // reserved argument is None, and `count` is a live local written through a raw pointer.
     unsafe {
         // The generated binding marks this output pointer const. Keep a raw
         // mutable pointer so Windows can write the count without aliasing an
@@ -189,6 +210,10 @@ mod tests {
             rename_family(&mut bytes).unwrap();
             assert_eq!(checksum(&bytes), 0xB1B0_AFBA);
             assert_eq!(bytes[glyphs], original_glyphs);
+            // SAFETY: `name` and `face` are live locals (name NUL-terminated, face passed as a slice);
+            // the second GetFontData gets a buffer of exactly the `size` bytes reported by the first.
+            // The DC and font are created and checked here, the old font is reselected, and each
+            // GDI object is deleted once.
             unsafe {
                 let dc = CreateCompatibleDC(None);
                 assert!(!dc.is_invalid());

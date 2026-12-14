@@ -1,0 +1,122 @@
+name: Bug report
+description: Something in the monitor does not work as described in the user guide.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. For a suspected vulnerability or exposed credential, use the
+        [security policy](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/blob/main/SECURITY.md) instead.
+        Never paste credential files, tokens, API keys, cookies or authorization headers, and redact
+        account ids and email addresses from logs and screenshots.
+
+        To share a theme, post it in [Show and tell](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you report
+      options:
+        - label: I searched the open and closed issues and this is not a duplicate.
+          required: true
+        - label: I can reproduce this on the latest release.
+          required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: From the dashboard or the release you installed. A commit hash if you built from source.
+      placeholder: "2.26.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      description: Run `winver`.
+      placeholder: "Windows 11 24H2 (26100.2605)"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - WinGet
+        - Chocolatey
+        - Portable release download
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected part
+      description: Names from the [feature map](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/blob/main/docs/feature-map.md).
+      multiple: true
+      options:
+        - Widget (placement, size, flyouts, tooltip)
+        - Tray icon
+        - Context menu
+        - Dashboard (Settings, Context Menus, Assets, Diagnostics)
+        - Theme Studio
+        - A built-in theme
+        - Updates
+        - Installation or start-up
+        - Translation
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Affected provider
+      multiple: true
+      options:
+        - Not provider-specific
+        - Claude Code
+        - Codex
+        - Google Antigravity
+        - OpenCode Go
+        - Cursor
+        - Grok Build
+        - GitHub Copilot
+        - Mistral Vibe
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Enable Codex in Settings > Providers
+        2. Drag the widget to the second monitor's taskbar
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the exact error text, with anything sensitive removed.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Anything unusual that might matter, such as WSL, several accounts, several monitors, display scaling, taskbar position or auto-hide, or the theme you use.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostics or screenshots
+      description: |
+        Enable recording on the dashboard's Diagnostics page, or run `claude-code-usage-monitor --diagnose`, then
+        reproduce the problem. The log is `%TEMP%\claude-code-usage-monitor.log`. Paste only the relevant,
+        redacted lines.
+      render: text

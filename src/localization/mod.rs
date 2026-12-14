@@ -1,6 +1,7 @@
 // Keep the complete translation catalogue while the GPU dashboard progressively
 // adopts the legacy widget strings.
 #![allow(dead_code)]
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
 
 use windows::core::PWSTR;
 use windows::Win32::Globalization::{
@@ -65,6 +66,16 @@ impl LanguageId {
             .unwrap_or(english)
     }
 
+    /// Whether this language's catalogue has an entry for `english`, rather
+    /// than falling back to the English key.
+    #[cfg(test)]
+    pub fn has_translation(self, english: &str) -> bool {
+        self.locale()
+            .translations
+            .binary_search_by(|(key, _)| (*key).cmp(english))
+            .is_ok()
+    }
+
     pub fn update_via_winget_label(self) -> &'static str {
         self.locale().update_via_winget_label
     }
@@ -99,6 +110,10 @@ impl LanguageId {
             ProviderId::Copilot => (
                 strings.copilot_token_expired_title,
                 strings.copilot_token_expired_body,
+            ),
+            ProviderId::Mistral => (
+                strings.mistral_token_expired_title,
+                strings.mistral_token_expired_body,
             ),
         }
     }
@@ -149,6 +164,7 @@ pub struct Strings {
     pub cursor_model: &'static str,
     pub grok_model: &'static str,
     pub copilot_model: &'static str,
+    pub mistral_model: &'static str,
     pub settings: &'static str,
     pub start_with_windows: &'static str,
     pub language: &'static str,
@@ -188,12 +204,15 @@ pub struct Strings {
     pub grok_token_expired_body: &'static str,
     pub copilot_token_expired_title: &'static str,
     pub copilot_token_expired_body: &'static str,
+    pub mistral_token_expired_title: &'static str,
+    pub mistral_token_expired_body: &'static str,
     pub codex_window_title: &'static str,
     pub antigravity_window_title: &'static str,
     pub opencode_window_title: &'static str,
     pub cursor_window_title: &'static str,
     pub grok_window_title: &'static str,
     pub copilot_window_title: &'static str,
+    pub mistral_window_title: &'static str,
 }
 
 pub fn resolve_language(language_override: Option<LanguageId>) -> LanguageId {
@@ -214,6 +233,9 @@ pub fn update_via_winget(language: LanguageId) -> &'static str {
 }
 
 fn preferred_ui_languages() -> Vec<String> {
+    // SAFETY: The counters are live locals. The first call passes no buffer and only reports the
+    // required length; the second passes a live buffer of exactly `buffer_len` UTF-16 units,
+    // the length Windows reported and is told about.
     unsafe {
         let mut num_languages = 0u32;
         let mut buffer_len = 0u32;
@@ -245,6 +267,8 @@ fn preferred_ui_languages() -> Vec<String> {
 }
 
 fn default_ui_locale() -> Option<LanguageId> {
+    // SAFETY: GetUserDefaultUILanguage takes no arguments. LCIDToLocaleName receives a live local
+    // buffer as a slice, so the length Windows writes up to is the buffer's true length.
     unsafe {
         let lang_id = GetUserDefaultUILanguage();
         let mut buffer = [0u16; MAX_LOCALE_NAME as usize];
@@ -262,6 +286,7 @@ fn default_ui_locale() -> Option<LanguageId> {
 }
 
 fn default_locale_name() -> Option<LanguageId> {
+    // SAFETY: `buffer` is a live local array passed as a slice, so Windows is given its true length.
     unsafe {
         let mut buffer = [0u16; MAX_LOCALE_NAME as usize];
         let len = GetUserDefaultLocaleName(&mut buffer);
@@ -380,24 +405,5 @@ mod tests {
         assert_eq!(LanguageId::from_code("tr_TR").unwrap().code(), "tr");
         assert_eq!(LanguageId::from_code("zh-HK").unwrap().code(), "zh-TW");
         assert_eq!(LanguageId::from_code("zh-SG").unwrap().code(), "zh-CN");
-    }
-
-    #[test]
-    fn generated_translation_catalogues_are_sorted_and_complete() {
-        let expected_keys = LanguageId::English.locale().translations.len();
-        assert!(expected_keys > 0);
-
-        for language in LanguageId::ALL {
-            let translations = language.locale().translations;
-            assert_eq!(translations.len(), expected_keys, "{}", language.code());
-            assert!(
-                translations.windows(2).all(|pair| pair[0].0 < pair[1].0),
-                "{} translations are not sorted",
-                language.code()
-            );
-            assert!(translations
-                .iter()
-                .all(|(_, value)| !value.trim().is_empty()));
-        }
     }
 }

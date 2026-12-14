@@ -1,4 +1,5 @@
 //! Shared, atomically persisted state used by the widget and studio processes.
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,7 +10,7 @@ use windows::Win32::Storage::FileSystem::{
     MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
 };
 
-use crate::models::{AppUsageData, CodexCreditsState};
+use crate::models::{AppUsageData, CreditBalance};
 use crate::providers::{ProviderId, ProviderSet};
 
 pub const POLL_1_MIN_SECONDS: u32 = 60;
@@ -66,6 +67,8 @@ pub struct SettingsFile {
     show_grok: bool,
     #[serde(default)]
     show_copilot: bool,
+    #[serde(default)]
+    show_mistral: bool,
     #[serde(default = "default_true")]
     pub custom_theme_enabled: bool,
     /// Show what is left of each allowance instead of what has been spent, so
@@ -140,6 +143,7 @@ impl Default for SettingsFile {
             show_cursor: false,
             show_grok: false,
             show_copilot: false,
+            show_mistral: false,
             custom_theme_enabled: true,
             usage_countdown: false,
             use_windows_default_font: true,
@@ -239,6 +243,7 @@ impl SettingsFile {
             ProviderId::Cursor => self.show_cursor,
             ProviderId::Grok => self.show_grok,
             ProviderId::Copilot => self.show_copilot,
+            ProviderId::Mistral => self.show_mistral,
         }
     }
 
@@ -287,6 +292,7 @@ impl SettingsFile {
             ProviderId::Cursor => self.show_cursor = enabled,
             ProviderId::Grok => self.show_grok = enabled,
             ProviderId::Copilot => self.show_copilot = enabled,
+            ProviderId::Mistral => self.show_mistral = enabled,
         }
     }
 
@@ -422,11 +428,11 @@ pub fn codex_credits_path() -> PathBuf {
     app_data_directory().join("codex-credits.json")
 }
 
-pub fn load_codex_credits() -> Option<CodexCreditsState> {
+pub fn load_codex_credits() -> Option<CreditBalance> {
     read_json(&codex_credits_path())
 }
 
-pub fn save_codex_credits(state: &CodexCreditsState) -> Result<(), String> {
+pub fn save_codex_credits(state: &CreditBalance) -> Result<(), String> {
     write_json_atomic(&codex_credits_path(), state)
 }
 
@@ -469,6 +475,8 @@ pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), Str
     }
     let source = wide_path(&temporary);
     let destination = wide_path(path);
+    // SAFETY: both buffers are NUL-terminated UTF-16 paths from wide_path and
+    // outlive the call.
     let moved = unsafe {
         MoveFileExW(
             PCWSTR::from_raw(source.as_ptr()),
@@ -654,6 +662,7 @@ mod tests {
             ProviderId::Cursor,
             ProviderId::Grok,
             ProviderId::Copilot,
+            ProviderId::Mistral,
         ]));
 
         let json = settings_json(&settings);
@@ -664,6 +673,7 @@ mod tests {
         assert_eq!(json["show_cursor"], true);
         assert_eq!(json["show_grok"], true);
         assert_eq!(json["show_copilot"], true);
+        assert_eq!(json["show_mistral"], true);
 
         let decoded = decode_settings(&json.to_string()).unwrap();
         assert_eq!(decoded.enabled_providers(), settings.enabled_providers());

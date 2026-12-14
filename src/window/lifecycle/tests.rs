@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "test fixtures call Win32 APIs")]
+
 use super::*;
 
 /// Run the native lifetime regression in its own process: it publishes STATE
@@ -36,6 +38,8 @@ fn shell_surface_loss_preserves_controller_timers_and_state() {
         );
         return;
     }
+    // SAFETY: this fixture runs alone in its child process, on the test thread that
+    // creates, drives and destroys every window and timer exercise_lifetime touches.
     unsafe {
         exercise_lifetime();
     }

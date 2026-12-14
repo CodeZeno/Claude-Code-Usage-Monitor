@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use super::*;
 
 pub(super) fn show_context_menu_document(
@@ -18,6 +20,9 @@ pub(super) fn show_context_menu_document(
         .unwrap_or_else(localization::detect_system_language);
     let data_context = context_menu_data_context(origin.as_ref());
     let mut actions = Vec::new();
+    // SAFETY: `menu` is a popup menu created here, filled, tracked and destroyed in
+    // this block before any other use; `point` is a live local for GetCursorPos, and
+    // `owner` is the controller (or the surface as fallback), validated by Windows.
     unsafe {
         let Ok(menu) = CreatePopupMenu() else {
             return;
@@ -32,17 +37,25 @@ pub(super) fn show_context_menu_document(
         );
         let mut point = POINT::default();
         let _ = GetCursorPos(&mut point);
-        let _ = SetForegroundWindow(hwnd);
+        // A taskbar-hosted surface is a child of Shell_TrayWnd, so making it the
+        // foreground window activates Explorer's taskbar, and that foreground
+        // change cancels the open menu without any click. Own the menu with the
+        // controller, a hidden top-level window of this process on this thread.
+        // `controller_for` falls back to the surface when there is no controller.
+        let owner = controller_for(hwnd);
+        let _ = SetForegroundWindow(owner);
         let selected = TrackPopupMenu(
             menu,
             TPM_RIGHTBUTTON | TPM_RETURNCMD,
             point.x,
             point.y,
             None,
-            hwnd,
+            owner,
             None,
         )
         .0 as usize;
+        // Documented TrackPopupMenu workaround: lets the menu close cleanly.
+        let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
         if selected >= 1_000 {
             if let Some(action) = actions.get(selected - 1_000).cloned() {
@@ -325,6 +338,8 @@ pub(super) fn execute_context_menu_action(
         | ContextMenuAction::OpenUrl { .. } => None,
     };
     if let Some(command) = static_command {
+        // SAFETY: PostMessageW carries only integer parameters here, and Windows
+        // validates the controller handle, failing harmlessly if it is gone.
         unsafe {
             let _ = PostMessageW(
                 Some(controller_for(hwnd)),
@@ -406,6 +421,8 @@ mod tests {
         for enabled in [false, true, false] {
             context.insert("providers.codex.enabled", enabled as u8 as f64);
             let mut actions = Vec::new();
+            // SAFETY: `menu` is a popup menu this test creates, queries and destroys
+            // within the block; its submenus are owned by it and read before DestroyMenu.
             unsafe {
                 let menu = CreatePopupMenu().unwrap();
                 append_context_menu_items(

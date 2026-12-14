@@ -3,7 +3,7 @@
 ![Windows](https://img.shields.io/badge/platform-Windows-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A lightweight, open-source Windows taskbar widget for monitoring Claude Code usage limits and reset times. It can also display usage for Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, and GitHub Copilot.
+A lightweight, open-source Windows taskbar widget for monitoring Claude Code usage limits and reset times. It can also display usage for Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, GitHub Copilot, and Mistral Vibe.
 
 See the [user guide](USER_GUIDE.md) for theme customisation and everyday settings,
 or the [changelog](CHANGELOG.md) for version history and notable changes.
@@ -14,7 +14,7 @@ or the [changelog](CHANGELOG.md) for version history and notable changes.
 
 - Displays current usage and time remaining until each limit resets
 - Counts usage up from zero or down from the full allowance, whichever you prefer
-- Supports Claude Code, Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, and GitHub Copilot
+- Supports Claude Code, Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, GitHub Copilot, and Mistral Vibe
 - Supports multiple accounts for Claude Code and Codex
 - Lives in the Windows taskbar with quick controls in the system tray
 - Supports multiple monitors and Windows startup
@@ -38,6 +38,11 @@ winget install CodeZeno.ClaudeCodeUsageMonitor
 ```
 
 Alternatively, download `claude-code-usage-monitor.exe` from [GitHub Releases](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/releases).
+
+Chocolatey packaging is prepared for publication to the community repository;
+availability depends on its first submission being approved. See
+[Chocolatey installation and release notes](docs/chocolatey.md) for commands,
+upgrade behavior, and publication details.
 
 See [updater verification](docs/updater.md) for the portable updater's integrity checks and trust boundary.
 
@@ -68,14 +73,15 @@ In the default theme, left-click a provider tray icon to show or hide the widget
 | Claude Code | Sign in with the Claude Code CLI or desktop app. Windows and WSL credentials are detected automatically. |
 | Codex | Install and sign in to the Codex CLI, then enable Codex in **Providers**. |
 | Google Antigravity | Sign in to Antigravity, then enable it in **Providers**. |
-| OpenCode Go | Connect an OpenCode Go account, configure the credentials described below, then enable OpenCode in **Providers**. |
+| OpenCode Go | Sign in to the OpenCode Console CLI with your Go workspace, then enable OpenCode in **Providers**. |
 | Cursor | Sign in to Cursor, then enable it in **Providers**. The local session is detected automatically. |
 | Grok Build | Run `grok login` in the Grok Build CLI, then enable Grok in **Providers**. The signed-in session is detected automatically. |
 | GitHub Copilot | Sign in with the Copilot CLI (`copilot`, then `/login`) or the GitHub CLI (`gh auth login`), then enable Copilot in **Providers**. The stored login is detected automatically. |
+| Mistral Vibe | Run `vibe` and sign in when it asks, then enable Mistral in **Providers**. The stored key is detected automatically. |
 
-For OpenCode Go the monitor uses the credential it finds first, in this order: `OPENCODE_GO_WORKSPACE_ID` with `OPENCODE_GO_AUTH_COOKIE`, then `%APPDATA%\opencode-go\config.json`, then a signed-in OpenCode Console CLI.
+For OpenCode Go, the monitor can read the existing OAuth sign-in for the official OpenCode Console at `https://opencode.ai/console`. The CLI owns and refreshes that sign-in. It stores it in `opencode-console/credential.json` under `XDG_DATA_HOME` or, by default, `~/.local/share`. If the session expires, sign in again with the CLI.
 
-The environment or the configuration file take an explicit workspace ID and cookie:
+Existing configurations take precedence over the CLI login. The monitor checks `OPENCODE_GO_WORKSPACE_ID` with `OPENCODE_GO_AUTH_COOKIE` first, then saved dashboard settings such as `%APPDATA%\opencode-go\config.json`. The existing configuration format is shown below.
 
 ```json
 {
@@ -84,15 +90,15 @@ The environment or the configuration file take an explicit workspace ID and cook
 }
 ```
 
-A signed-in OpenCode Console CLI needs no configuration at all: the monitor reads the OAuth login that `opencode-console login` stores (`~/.local/share/opencode-console/credential.json`, `$XDG_DATA_HOME/opencode-console/credential.json`, or `OPENCODE_CONSOLE_CREDENTIAL_FILE`) and sends it as a bearer token with the login's organization ID, so no browser cookie is needed. Any `opencode-console` command refreshes that login; if the CLI has been signed out, run `opencode-console login` again.
-
-The workspace ID is part of the OpenCode Go console URL: `https://opencode.ai/console/<workspaceId>/go`, and is the organization ID, not the short workspace slug. Copy the `__Host-console_session` cookie from an authenticated `opencode.ai` browser session, including its name as shown above. A full Cookie header containing `__Host-console_session` or the legacy `auth` cookie is also accepted unchanged; no empty `auth=;` prefix is needed. Bare legacy `auth` cookie values remain supported. These formats work for both `authCookie` and `OPENCODE_GO_AUTH_COOKIE`. Set `OPENCODE_GO_CONFIG_FILE` to use a different config path. The monitor reads usage from the console JSON API using this workspace ID and cookie.
+The workspace ID is part of the OpenCode Go console URL: `https://opencode.ai/console/<workspaceId>/go`. Copy the `__Host-console_session` cookie from an authenticated `opencode.ai` browser session, including its name as shown above. A full Cookie header containing `__Host-console_session` or the legacy `auth` cookie is also accepted unchanged; no empty `auth=;` prefix is needed. A bare `st_` session value without the cookie name is sent as `__Host-console_session`, and other bare values as the legacy `auth` cookie. If OpenCode Go still asks you to sign in, the `--diagnose` log names the cookies that were sent; an old sealed `Fe26.2**` value no longer works, so copy the current `__Host-console_session` cookie again. These formats work for both `authCookie` and `OPENCODE_GO_AUTH_COOKIE`. Set `OPENCODE_GO_CONFIG_FILE` to use a different config path. The monitor reads usage from the console JSON API using this workspace ID and cookie.
 
 For Cursor, `CURSOR_SESSION_TOKEN` can override the automatically detected local session.
 
-Grok Build usage comes from the session the CLI stores in `%USERPROFILE%\.grok\auth.json`, read through the same billing endpoint as the CLI's own `/usage` panel. Set `GROK_HOME` if the CLI keeps its home directory elsewhere. Only xAI sign-in entries are used; corporate identity-provider tokens and stored API keys are excluded. A bare `XAI_API_KEY` is not enough: the shared weekly allowance is only readable with a signed-in session. Grok reports one pool per billing period rather than a five-hour window, so the monitor shows it on the long-window row alongside the other providers, leaving the short-window row empty. On-demand spending replaces the pool on that row once any is used, as it already does for Claude Code and Codex.
+Grok Build usage comes from the session the CLI stores in `%USERPROFILE%\.grok\auth.json`, read through the same billing endpoint as the CLI's own `/usage` panel. Set `GROK_HOME` if the CLI keeps its home directory elsewhere. Only xAI sign-in entries are used; corporate identity-provider tokens and stored API keys are excluded. A bare `XAI_API_KEY` is not enough: the shared weekly allowance is only readable with a signed-in session. Grok reports one pool per billing period rather than a five-hour window, so the monitor shows it on the long-window row alongside the other providers, leaving the short-window row empty. On-demand spending replaces the pool on that row once any is used, as it already does for Claude Code and Codex. For prepaid accounts without a reported cap, the gauge appears once the pool is exhausted and the balance has fallen. It measures spending against the first balance seen for that account or the balance after the most recent top-up.
 
 GitHub Copilot usage comes from `api.github.com/copilot_internal/user`, the endpoint Copilot's own editors and CLI read. The monitor uses the first GitHub login that endpoint accepts, in this order: the `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` environment variable, the Copilot CLI login, then the GitHub CLI login, both read from Windows Credential Manager. Copilot spends one premium-request pool per calendar month, so the monitor shows it on the long-window row and leaves the short-window row empty. Metered chat and completion allowances, as on Copilot Free, are available to themes through `copilot.limits.chat` and `copilot.limits.completions`.
+
+Mistral Vibe usage comes from `api.mistral.ai/v1/billing/budget`, the endpoint the Vibe CLI reads for its own usage display. The monitor uses the first key that endpoint accepts, in this order: the `MISTRAL_API_KEY` environment variable, the `.env` file Vibe writes in `%USERPROFILE%\.vibe` (or `VIBE_HOME`), then the key Vibe stores in Windows Credential Manager. The Vibe allowance is one pool per billing month, so the monitor shows it on the long-window row and leaves the short-window row empty. If the key's workspace role cannot read billing, Mistral refuses the request and the monitor shows that error; `--diagnose` logs which key was tried.
 
 ## Data and privacy
 

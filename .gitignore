@@ -22,7 +22,11 @@ Desktop.ini
 
 # Local release workflow helper
 workflow.cmd
-AGENTS.md
+
+# Maintainer's local agent instructions and Claude Code settings
+AGENTS.local.md
+CLAUDE.local.md
+.claude/settings.local.json
 
 # Local WinGet manifest generation output
 /manifests/

@@ -1,0 +1,69 @@
+name: Feature request
+description: Propose a change to what the monitor does. Read "What we accept" in CONTRIBUTING.md first.
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The monitor aims to stay small, fast and private: see
+        [Project goals and What we accept](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/blob/main/CONTRIBUTING.md#project-goals).
+        A request is more likely to be accepted when it solves a problem many users have, fits an existing
+        part of the app, and needs no new setting.
+
+        New themes are not added as built-in themes. Share yours in
+        [Show and tell](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell),
+        and open a request here only for something the theme engine cannot do yet.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you ask
+      options:
+        - label: I searched the open and closed issues and pull requests for this request.
+          required: true
+        - label: This is not a new theme (themes go to Show and tell).
+          required: true
+        - label: It works without the app asking for an API key, token, password or cookie.
+          required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of change
+      options:
+        - Improve something that exists
+        - Something the theme engine cannot do yet
+        - A new usage provider
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what stops you today? Describe the problem, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: What should the app do? Which part of the app (widget, tray icon, menu, dashboard page) would change?
+    validations:
+      required: true
+  - type: textarea
+    id: provider
+    attributes:
+      label: For a new provider
+      description: |
+        Which official CLI, desktop app or IDE stores the sign-in on Windows, and where (file, Credential Manager
+        entry or environment variable)? Which of the provider's own endpoints reports usage? Providers never ask
+        the user for a key or cookie; see Provider changes in CONTRIBUTING.md.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I would like to open a pull request for this once it is accepted.

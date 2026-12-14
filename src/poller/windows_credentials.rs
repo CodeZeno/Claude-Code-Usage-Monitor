@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use std::ffi::c_void;
 
 use crate::diagnose;
@@ -42,12 +44,17 @@ pub(super) struct StoredCredential {
     pub target: String,
     /// FILETIME of the last write, so callers can prefer the newest login.
     pub last_written: u64,
+    /// Tools that keep several secrets under one target name, such as Python
+    /// `keyring`, tell them apart by user name.
+    pub user_name: Option<String>,
     pub secret: String,
 }
 
 pub(super) fn read_generic(target: &str) -> Option<String> {
     let target_wide = wide(target);
     let mut credential: *mut CredentialW = std::ptr::null_mut();
+    // SAFETY: `target_wide` is NUL-terminated and outlives the call, and `credential` is a
+    // live local out-pointer. `CredentialW` mirrors the C `CREDENTIALW` layout.
     let ok = unsafe { CredReadW(target_wide.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) };
     if ok == 0 || credential.is_null() {
         diagnose::log(format!(
@@ -56,7 +63,11 @@ pub(super) fn read_generic(target: &str) -> Option<String> {
         return None;
     }
 
+    // SAFETY: CredReadW succeeded and returned a non-null CREDENTIALW that stays valid until
+    // CredFree below; its blob pointer and size describe one allocation.
     let secret = unsafe { credential_secret(&*credential) };
+    // SAFETY: `credential` came from CredReadW, is freed exactly once here, and the decoded
+    // secret no longer borrows it.
     unsafe { CredFree(credential as *mut c_void) };
     secret
 }
@@ -67,12 +78,18 @@ pub(super) fn enumerate_generic(prefix: &str) -> Vec<StoredCredential> {
     let filter = wide(&format!("{prefix}*"));
     let mut count = 0u32;
     let mut credentials: *mut *mut CredentialW = std::ptr::null_mut();
+    // SAFETY: `filter` is NUL-terminated and outlives the call; `count` and `credentials`
+    // are live local out-pointers.
     let ok = unsafe { CredEnumerateW(filter.as_ptr(), 0, &mut count, &mut credentials) };
     if ok == 0 || credentials.is_null() {
         return Vec::new();
     }
 
     let mut found = Vec::new();
+    // SAFETY: CredEnumerateW succeeded, so `credentials` points to `count` credential
+    // pointers in one buffer that stays valid until the single CredFree at the end. Target
+    // and user names are NUL-terminated or null, and blobs match their sizes; owned copies
+    // are made first.
     unsafe {
         for &credential in std::slice::from_raw_parts(credentials, count as usize) {
             let Some(credential) = credential.as_ref() else {
@@ -90,6 +107,7 @@ pub(super) fn enumerate_generic(prefix: &str) -> Vec<StoredCredential> {
             found.push(StoredCredential {
                 target,
                 last_written: credential.last_written,
+                user_name: wide_ptr_to_string(credential.user_name),
                 secret,
             });
         }

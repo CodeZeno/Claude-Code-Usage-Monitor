@@ -587,6 +587,36 @@ pub(super) const TEXT_TEMPLATE_VALUES: &[TextTemplateValue] = &[
         kind: TextTemplateValueKind::Duration,
     },
     TextTemplateValue {
+        group: "Mistral",
+        label: "Vibe usage summary",
+        expression: "mistral.weekly",
+        kind: TextTemplateValueKind::UsageSummary,
+    },
+    TextTemplateValue {
+        group: "Mistral",
+        label: "Vibe usage used",
+        expression: "mistral.weekly.percentage",
+        kind: TextTemplateValueKind::Percentage,
+    },
+    TextTemplateValue {
+        group: "Mistral",
+        label: "Vibe usage remaining",
+        expression: "mistral.weekly.remaining",
+        kind: TextTemplateValueKind::Percentage,
+    },
+    TextTemplateValue {
+        group: "Mistral",
+        label: "Vibe usage shown",
+        expression: "mistral.weekly.display",
+        kind: TextTemplateValueKind::DisplayPercentage,
+    },
+    TextTemplateValue {
+        group: "Mistral",
+        label: "Vibe usage reset",
+        expression: "mistral.weekly.reset.seconds",
+        kind: TextTemplateValueKind::Duration,
+    },
+    TextTemplateValue {
         group: "Labels",
         label: "Session window label",
         expression: "i18n.session_window",
@@ -725,7 +755,7 @@ pub(super) fn text_template_choices(
 ) -> Vec<TextTemplateChoice> {
     let mut result = Vec::new();
     for (index, value) in TEXT_TEMPLATE_VALUES.iter().enumerate() {
-        result.push(text_template_choice(value.expression, context, language).unwrap());
+        result.extend(text_template_choice(value.expression, context, language));
         if TEXT_TEMPLATE_VALUES
             .get(index + 1)
             .is_some_and(|next| next.group == value.group)

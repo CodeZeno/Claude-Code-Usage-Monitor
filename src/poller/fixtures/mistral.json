@@ -1,0 +1,8 @@
+{
+  "vibe_budget": {
+    "usage_percentage": 37.5,
+    "initial_budget": 15.0,
+    "reset_at": "2026-12-01T00:00:00Z",
+    "payg_enabled": false
+  }
+}

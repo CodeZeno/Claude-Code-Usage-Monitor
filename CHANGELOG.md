@@ -4,6 +4,170 @@ Notable changes to Claude Code Usage Monitor are documented here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with
 changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
+## [Unreleased]
+
+### Added
+
+- Use your existing OpenCode Console CLI sign-in for OpenCode Go without copying a browser cookie. Existing cookie settings still take priority. Thanks to @bsmely. ([#230](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/230))
+- Show prepaid Grok credits once the included pool runs out and the balance starts falling. The gauge uses the first balance seen or the balance after a top-up. Thanks to @russbits. ([#196](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/196))
+
+### Changed
+
+- Update `zip` from 9.8.2 to 9.9.0. ([#249](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/249))
+- Update `lucide-icons` from 1.78.0 to 1.89.0. ([#258](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/258))
+- Update `ureq` from 3.5.2 to 3.6.0. ([#259](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/259))
+
+## [2.27.1] - 2026-12-13
+
+### Changed
+
+- Speed up local tests by trimming repeated theme layouts and polling scenarios. Builds now catch missing provider registrations, conflicting logo assignments and an empty translation catalogue before tests run.
+
+### Fixed
+
+- Stop Stacked Rows flyouts from flashing open and closed when they overlap the pointer on a floating widget. ([#263](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/263))
+- Keep the context menu open when you browse submenus on a taskbar-docked widget. Escape and clicks outside the menu still dismiss it. Thanks to @watatatata810 for the fix and @3r1ce for the Windows 10 verification. ([#234](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/234), [#245](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/245), [#252](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/252))
+- Find the Claude desktop sign-in in newer `anthropicpbc.claude_<id>` folders, including when the Claude Code CLI has no saved login. Thanks to @francesco1119. ([#253](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/253), [#254](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/254))
+- Keep companion flyouts on the same monitor as the widget when you move it to another display. Flyouts assigned to a separate display keep their original placement. Thanks to @hybrid2102. ([#261](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/261))
+- Hide the five-hour meter and tooltip entry when Codex reports only a weekly limit. Classic v1, Classic Vertical and Compact Fluent Quad still show a five-hour limit with zero usage. Thanks to @Hugo-Polloli. ([#262](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/262))
+- Update `serde_json` to 1.0.157 to address three JSON parsing advisories, and replace the yanked versions of `pin-project-lite`, `serde`, `serde_core` and `serde_derive`. ([#260](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/260))
+- Find the Cursor sign-in again on Cursor builds that encrypt their stored login. Cursor reported "no Cursor session found" even while signed in, because newer builds keep the token encrypted with Windows' per-user data protection; the monitor now decrypts it the same way Cursor does, read-only, and still reads logins that older or unencrypted setups store as plain text. Setting `CURSOR_SESSION_TOKEN` is no longer needed as a workaround. Thanks to @q2333gh for the detailed report. ([#237](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/237))
+
+## [2.27.0] - 2026-11-30
+
+### Added
+
+- Add Mistral Vibe usage. Sign in with the `vibe` CLI, then enable Mistral in **Providers**: the monitor finds the key Vibe stored and shows its monthly allowance on the long-window row, with an orange gauge, tray icon and brand mark in the built-in themes. Thanks to @atostivint for the first implementation in [#226](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/226) and @Coyottejay for the request. ([#232](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/232))
+- Describe the project's goals and what it accepts in [CONTRIBUTING.md](CONTRIBUTING.md#project-goals), with how issues and pull requests are labelled, trimmed, credited and merged. Nothing is closed automatically: a `declined`, `duplicate` or `superseded` label comes with a comment, and the maintainer decides whether to close.
+- Add issue forms for bug reports and feature requests, and a pull request template asking for the problem, the change, its scope and the evidence that it works. New themes are shared in the [Show and tell](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/discussions/categories/show-and-tell) discussions instead of pull requests.
+- Commit [AGENTS.md](AGENTS.md) for contributors' AI coding agents, and add `verify` and `triage` agent skills. See [agent triage](docs/agent-triage.md) for how the maintainer's agent processes issues and pull requests.
+- Add `scripts/Read-Contribution.ps1`, which shows an issue or pull request with user text marked as data and hidden comments and characters revealed, `scripts/Test-ContributionSafety.ps1`, which reports what a pull request changes before any of its code runs, and a command guard for agents that refuses tags, releases, closing, force pushes and repository settings changes.
+- Upload the release executable built for each pull request as the `release-exe` CI artifact, for testing in the Windows VM lab.
+
+### Changed
+
+- Publishing a release now waits for the maintainer to approve the `release` environment in GitHub Actions before anything is built, released or submitted to WinGet and Chocolatey. See [docs/releasing.md](docs/releasing.md#publishing).
+- Update `zip` from 9.6.1 to 9.8.2. ([#239](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/239))
+- Update `lucide-icons` from 1.73.0 to 1.78.0. ([#238](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/238))
+
+### Fixed
+
+- Keep a widget dragged onto a secondary monitor's taskbar clear of that taskbar's clock. When the widget grew, for example after enabling another provider, it extended under the clock until it was dragged again; it now grows away from the clock, as on the main taskbar. Thanks to @adamt-eng. ([#236](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/236))
+- Keep at least one Claude Code and Codex account in **Settings > Providers > Accounts**. Removing every account left the provider with nothing to read, so the **Default account** list stayed empty and no usage appeared, and an account added afterwards started unmonitored. The last account can no longer be removed, and an account added when none is monitored is monitored and selected straight away. Thanks to @francesco1119. ([#213](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/213))
+- Accept an OpenCode Go console session copied without its cookie name. A bare `st_` value was sent as the legacy `auth` cookie, which the console always refuses, so OpenCode Go kept asking to sign in; it is now sent as `__Host-console_session`. When the console refuses a cookie, the `--diagnose` log names the cookies that were sent, without their values. Thanks to @atostivint. ([#195](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/195))
+- Fit the dashboard's page menu to translated titles. Longer titles such as Polish "Menu kontekstowe" ran into the divider; the menu now widens when a title needs it and stays the same width in English. The Diagnostics page and its menu entry are translated into every supported language. Thanks to @warnaa. ([#211](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/211))
+- Never lose the installed app when an update cannot finish. If the new version could not be copied in and the previous one could not be put back, the backup of the previous version could be deleted on the next try; it is now kept, and the error says where to find it. Thanks to @fix2it. ([#224](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/224))
+
+## [2.26.0] - 2026-11-28
+
+### Added
+
+- Run formatting, Clippy with warnings denied, tests, a locked release build, and repository checks on every pull request and push to `main`, reporting a single `CI passed` status for branch protection.
+- Check release metadata in CI and locally with `tests/Test-Repository.ps1`: tracked ignored or local-only files, the `Cargo.lock` package version, and `CHANGELOG.md` structure, ordering, links, and agreement with the `Cargo.toml` version. Merged changes accumulate under `[Unreleased]` until a release is prepared.
+- Add `scripts/New-Release.ps1` to prepare a `vVERSION` release commit from the `[Unreleased]` entries, `scripts/Publish-Release.ps1` to tag a pushed release, and `scripts/Build-Release.ps1` for local release builds. See [docs/releasing.md](docs/releasing.md).
+- Let theme colours set an optional light-mode colour (`light_color`), so one layer can serve both Windows appearances instead of a pair of layers gated on `system.dark`. In Theme Studio, the sun and moon button beside a colour expands it into separate Dark mode and Light mode colours; collapsing keeps the dark mode colour. Colours without `light_color` render and save as before, and themes that keep separate per-mode layers are unaffected.
+- Add the Stacked Rows built-in theme: each provider's logo beside joined rows of four-section bars, one row per limit the account reports, with a magenta pace marker. Bars follow the Usage direction setting, and hovering a provider opens a flyout with each limit's usage, reset time and pace, or a waiting, error or no-usage message.
+- Add a Provider logo layer type (`provider_mark`) to themes and Theme Studio. It draws a provider's brand mark from the dashboard's icon font, tinted and fitted to the layer, so themes need no image assets to show a provider.
+- Render themes to PNG without starting the app: `--render-theme <theme.json | built-in id> --out <file.png | folder>`, with `--surface`, `--appearance`, `--fixture`, `--now`, `--utc-offset` and `--scale`. The clock, time zone and appearance are fixed, so the same input gives the same image. See [CONTRIBUTING.md](CONTRIBUTING.md#theme-changes).
+- Test every surface of every built-in theme in dark and light mode against reference images in `tests/snapshots/themes`. CI uploads the renders as the `theme-snapshots` artifact, so a theme pull request can be reviewed as pictures.
+- Test the dashboard's Settings page and Theme Studio against reference images in `tests/snapshots/ui`, drawn offscreen by the WARP renderer from the sample usage and bundled themes. CI uploads the renders as the `ui-snapshots` artifact, so a dashboard pull request can be reviewed as pictures. See [CONTRIBUTING.md](CONTRIBUTING.md#dashboard-changes).
+- Add a provider contract test: every provider needs a redacted response fixture that its parser reads, usage that survives the usage cache and reaches themes, translated setting text, and unique identifiers. See [CONTRIBUTING.md](CONTRIBUTING.md#provider-changes).
+- Add a [feature map](docs/feature-map.md) naming each part of the app and where its code lives.
+- Add a generated [theme reference](docs/theme-reference.md) listing every theme field, expression value, operator, function, template format and mouse action, with results computed from the sample usage. It is generated from the definitions the theme engine and Theme Studio use, `cargo test` fails when it is out of date, and `--theme-reference` prints it.
+- Report theme mistakes with the likely fix: `--render-theme` warns about fields the engine does not know (`'widht' is not a theme field; did you mean 'width'?`), and theme validation suggests the closest value, function, mouse action or template format for an unknown one.
+- Auto-merge Dependabot pull requests with patch-level Cargo updates once `CI passed` succeeds. `scripts/New-Release.ps1` adds changelog entries for them and refuses to prepare a release when `origin/main` has commits that local `main` lacks. See [docs/releasing.md](docs/releasing.md#dependabot-updates).
+- Require every provider to read only the sign-in that the provider's own CLI, desktop app or IDE already stored on the machine. Each provider declares its credential sources, `--diagnose` logs them, and tests reject a new provider that asks for an API key, token or cookie, settings or cache fields that would hold one, and pollers that write files or credentials. OpenCode Go and Cursor's `CURSOR_SESSION_TOKEN` override remain as existing exceptions. See [CONTRIBUTING.md](CONTRIBUTING.md#provider-changes).
+- Test that the app contacts only listed hosts over HTTPS, starts only listed programs, keeps shell, HTTP and native library calls in reviewed files, and uses no raw sockets, WinHTTP, WinINet or download commands; `cargo deny` bans crates that would add another HTTP stack, an async runtime, telemetry or credential storage. See [CONTRIBUTING.md](CONTRIBUTING.md#policy-tests).
+- Report the release executable's size, `Cargo.lock` packages, and the time and memory to render the bundled themes on every pull request, compared with the last `main` build. Growth over 5% and new crates are warnings; executable growth over 20% fails until a maintainer accepts it. See [CONTRIBUTING.md](CONTRIBUTING.md#footprint).
+
+### Changed
+
+- Require the CI checks to pass before the tagged Release workflow builds and publishes artifacts.
+- Resolve the remaining Clippy warnings in test code so CI can deny warnings.
+- Enforce code boundaries with lints in `Cargo.toml` and `clippy.toml`, described in [CONTRIBUTING.md](CONTRIBUTING.md#lint-rules):
+  - unsafe code is allowed only in files that opt in;
+  - every unsafe block needs a `// SAFETY:` comment; the 260 existing blocks are documented;
+  - production code cannot use `unwrap()`, and the 11 remaining calls are replaced;
+  - HTTP agents are created only in the poller and updater;
+  - code cannot modify the process environment.
+- Draw the Classic, Compact Fluent Quad and Classic Vertical built-in themes from single layers with light-mode colours instead of duplicate layers gated on `system.dark` (163 to 124, 158 to 118 and 133 to 114 layers), with identical rendering in both appearances. Custom themes that keep separate dark and light layers render as before.
+- Store text files with LF line endings whatever the committer's `core.autocrlf` setting, with a `.gitattributes` file; `tests/Test-Repository.ps1` reports text files stored with CRLF.
+- Run the dependency security checks as part of `CI passed` on pull requests and pushes to `main`, and once in the tagged Release workflow through CI.
+
+### Fixed
+
+- Show Antigravity's Gemini usage again. Since Antigravity merged its Gemini models into one quota whose description lists Gemini 4 Argon, the widget showed `--` for Gemini while the dashboard still listed the limits. Separately reported Argon quotas still stay out of the main Gemini meter. Thanks to @Hugo-Polloli. ([#231](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/231), [#233](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/233))
+- Keep Antigravity signed in when only the Antigravity CLI is installed in `~/.gemini/bin`, or the IDE is installed in `Antigravity IDE`: the token refresh now finds the sign-in client in those folders. The installed client is found once and looked up again only when Antigravity is updated, instead of reading the 200 MB program on every refresh. Thanks to @CharlyMatzu. ([#240](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/240))
+- Update the transitive `url` dependency from 2.5.8 to 2.5.9, with `form_urlencoded` from 1.2.2 to 1.2.3, to resolve RUSTSEC-2026-0592 found by the release dependency checks.
+- Update the transitive `cookie` dependency from 0.18.2 to 0.18.3 to resolve RUSTSEC-2026-0594 found by the release dependency checks.
+- Translate the Cursor and OpenCode Go provider setting descriptions, which showed in English in every other language.
+- Reject a theme layer background with an invalid value, such as an unknown image `fit`, instead of silently replacing it with a default colour.
+- Validate a surface's `placement.offset_x_expression` and `placement.offset_y_expression` when a theme loads, so a broken offset is reported instead of silently falling back to `offset_x` or `offset_y`.
+- Remove assumptions that unsafe native calls relied on but nothing enforced, found while documenting them: the start-with-Windows registry value is read into an aligned UTF-16 buffer, widget and desktop drawing never read or write past the bitmap when a render's pixels do not match its size, file dialog filters are always terminated, a SQLite text parameter must outlive its statement, and the COM guard cannot move to another thread.
+
+## [2.25.3] - 2026-11-21
+
+### Changed
+
+- Update the locked `lucide-icons` dependency from 1.67.0 to 1.73.0 for dashboard icons and the generated icon font subset. ([#229](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/229))
+
+## [2.25.2] - 2026-11-21
+
+### Changed
+
+- Update the locked `zip` dependency from 9.3.0 to 9.6.1 for Theme Studio package import and export, retaining the existing Deflate feature configuration. The update adds `zeroize` and `constant_time_eq` to the resolved dependencies; its `nix` update applies only to non-Windows targets. ([#228](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/228))
+
+## [2.25.1] - 2026-11-21
+
+### Changed
+
+- Update the locked `ureq` dependency from 3.5.1 to 3.5.2 for provider polling and update checks, retaining native TLS and Windows certificate-store verification. ([#227](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/227))
+
+## [2.25.0] - 2026-11-21
+
+### Added
+
+- Add a Chocolatey portable package with a pinned release download and SHA-256 checksum, GUI command shim, running-instance safeguards enforced by the install and uninstall scripts, and uninstall cleanup for matching startup entries in loaded local, domain, and Microsoft Entra ID user profiles. Support Windows 10 and 11 x64 and Windows 11 on Arm through x64 emulation. Preserve application settings and other installations. ([#217](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/217))
+- Prepare and submit Chocolatey packages from stable tagged releases using the `CHOCOLATEY_API_KEY` repository secret, retaining the generated package as a workflow artifact for review and moderation resubmission. Test the package safeguards in Windows PowerShell before rendering the package, and include source, documentation, and icon metadata.
+- Add a `chocolatey-package` Hyper-V lab case covering install, upgrade, and uninstall from a custom Chocolatey root, refusals while the widget or dashboard runs, and the managed-update prompt.
+
+### Changed
+
+- Recognize Chocolatey installations by their package marker and direct users to upgrade through Chocolatey with translated instructions in every supported language. Do not perform portable self-updates or query GitHub or WinGet for these installations. The portable update entry point now refuses both Chocolatey and WinGet installations.
+
+### Fixed
+
+- Quote the executable path in the "Start with Windows" registry command so an installation path containing spaces, such as a custom Chocolatey root, cannot resolve to another program at sign-in. Upgrade an existing unquoted entry for the running executable at startup while continuing to recognize it, and leave other installations' entries untouched.
+- Locate tray icons by the persistent GUID the app has registered them with since 2.24.0 in the Windows VM harness, restoring tray registration, tooltip, and startup-menu checks that could no longer find the icon by window handle and ID.
+
+## [2.24.2] - 2026-11-12
+
+### Fixed
+
+- Stack Claude's weekly and Fable meters in the Classic widget when no session quota is available, keeping both meters together beside other providers. Center the weekly meter when Claude is the only provider and no Fable limit is available. Cover all Claude-enabled provider combinations in layout regression tests. ([#212](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/212))
+
+## [2.24.1] - 2026-11-12
+
+### Fixed
+
+- Leave already hosted taskbar widgets in place during routine renders, preventing redundant frame changes from making hidden mouse pointers reappear while typing in other applications. Preserve reparenting, style repairs, and changes to position, size, or sibling order. ([#219](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/219))
+
+## [2.24.0] - 2026-11-12
+
+### Added
+
+- Show provider logos beside the app's entries in Windows Settings' "Other system tray icons" list. Keep the shared "Claude Code Usage Monitor" name and the theme's live system-tray usage badges.
+- Automatically remove obsolete tray registrations from missing or verified inactive installations, without backups. Preserve active copies' preferences and remove only the deleted entries' saved ordering references.
+
+### Changed
+
+- Identify provider tray icons in hover tooltips with labels such as "Claude Code Usage Monitor: Claude" and "Claude Code Usage Monitor: Codex", followed by that provider's own usage or error.
+
+### Fixed
+
+- Give notification-area icons persistent identities based on their saved root IDs, retaining their Windows visibility preferences when theme surfaces are reordered, renamed, temporarily disabled, or reused across themes and upgrades. Keep callback routing, hover queries, and balloon notifications associated with the correct icon. ([#216](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/216))
+- Remove legacy position-based tray registrations for this executable while retaining current persistent registrations and their visibility preferences.
+
 ## [2.23.6] - 2026-11-11
 
 ### Fixed
@@ -1647,3 +1811,14 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.23.4]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.23.3...v2.23.4
 [2.23.5]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.23.4...v2.23.5
 [2.23.6]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.23.5...v2.23.6
+[2.24.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.23.6...v2.24.0
+[2.24.1]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.24.0...v2.24.1
+[2.24.2]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.24.1...v2.24.2
+[2.25.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.24.2...v2.25.0
+[2.25.1]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.0...v2.25.1
+[2.25.2]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.1...v2.25.2
+[2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
+[2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.26.0
+[2.27.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...v2.27.0
+[2.27.1]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...v2.27.1
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.1...HEAD
