@@ -105,7 +105,9 @@ pub fn poll(
     } else {
         poll_concurrently_with_progress(
             enabled_providers,
-            |provider| retry_after::with_manual_refresh(force, || poll_provider(provider)),
+            |provider| {
+                retry_after::with_manual_refresh(force, || poll_provider(provider, previous))
+            },
             on_progress,
         )
     }
@@ -283,34 +285,34 @@ pub use retry_after::retry_delay_ms;
 
 struct ProviderPoller {
     id: ProviderId,
-    poll: fn() -> Result<UsageData, PollError>,
+    poll: fn(Option<&UsageData>) -> Result<UsageData, PollError>,
     credential_watch: fn(bool) -> CredentialWatchSnapshot,
 }
 
 const PROVIDER_POLLERS: [ProviderPoller; ProviderId::ALL.len()] = [
     ProviderPoller {
         id: ProviderId::Claude,
-        poll: claude::poll_claude_code,
+        poll: |_| claude::poll_claude_code(),
         credential_watch: claude::credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Codex,
-        poll: codex::poll_codex,
+        poll: |_| codex::poll_codex(),
         credential_watch: codex_credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Antigravity,
-        poll: antigravity::poll_antigravity,
+        poll: |_| antigravity::poll_antigravity(),
         credential_watch: antigravity_credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::OpenCode,
-        poll: opencode::poll_opencode,
+        poll: |_| opencode::poll_opencode(),
         credential_watch: opencode::credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Cursor,
-        poll: cursor::poll_cursor,
+        poll: |_| cursor::poll_cursor(),
         credential_watch: cursor::credential_watch_snapshot,
     },
     ProviderPoller {
@@ -320,12 +322,12 @@ const PROVIDER_POLLERS: [ProviderPoller; ProviderId::ALL.len()] = [
     },
     ProviderPoller {
         id: ProviderId::Copilot,
-        poll: copilot::poll_copilot,
+        poll: |_| copilot::poll_copilot(),
         credential_watch: copilot::credential_watch_snapshot,
     },
     ProviderPoller {
         id: ProviderId::Mistral,
-        poll: mistral::poll_mistral,
+        poll: |_| mistral::poll_mistral(),
         credential_watch: mistral::credential_watch_snapshot,
     },
 ];
@@ -346,10 +348,13 @@ fn provider_poller(provider: ProviderId) -> Option<&'static ProviderPoller> {
     PROVIDER_POLLERS.iter().find(|poller| poller.id == provider)
 }
 
-fn poll_provider(provider: ProviderId) -> Result<UsageData, PollError> {
+fn poll_provider(
+    provider: ProviderId,
+    previous: Option<&AppUsageData>,
+) -> Result<UsageData, PollError> {
     provider_poller(provider)
         .ok_or(PollError::RequestFailed)
-        .and_then(|poller| (poller.poll)())
+        .and_then(|poller| (poller.poll)(previous.and_then(|data| data.get(provider))))
 }
 
 pub fn credential_watch_snapshot(mode: CredentialWatchMode) -> CredentialWatchSnapshot {
