@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{build_agent, parse_iso8601, PollError};
 use crate::diagnose;
-use crate::models::{UsageData, UsageSection};
+use crate::models::{UsageData, UsageLimit, UsageSection};
 
 const GO_STATUS_URL: &str = "https://opencode.ai/console/api/go/status";
 const DASHBOARD_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
@@ -135,7 +135,19 @@ fn usage_data_from_dashboard(usage: &DashboardUsage) -> Option<UsageData> {
     let (weekly, weekly_label) = select_long_window(usage);
 
     Some(UsageData {
-        limits: Vec::new(),
+        // The automatic long window can be the month. Keep the actual week
+        // addressable through the same optional quota bindings as other limits.
+        limits: usage
+            .weekly
+            .iter()
+            .map(|week| UsageLimit {
+                key: "weekly_7d".into(),
+                kind: "weekly".into(),
+                label: "7d".into(),
+                usage: section_from_window(week),
+                ..Default::default()
+            })
+            .collect(),
         session,
         weekly,
         weekly_label,
@@ -509,6 +521,56 @@ mod tests {
     }
 
     #[test]
+    fn themes_keep_the_seven_day_meter_when_monthly_is_more_used() {
+        use crate::models::AppUsageData;
+        use crate::providers::ProviderId;
+        use crate::theme_engine::{format_template, Canvas, DataContext, ThemeRuntime};
+
+        let usage = usage_from_fixture(GO_STATUS_JSON).unwrap();
+        let mut cache = serde_json::to_value(&usage).unwrap();
+        let context = |cache: &serde_json::Value| {
+            let usage = serde_json::from_value(cache.clone()).unwrap();
+            let data = AppUsageData::from_iter([(ProviderId::OpenCode, usage)]);
+            DataContext::from_usage_with_runtime(
+                Some(&data),
+                &Canvas::default(),
+                ThemeRuntime::default().with_countdown(true),
+            )
+        };
+        let values = context(&cache);
+        assert_eq!(values.get("opencode.weekly.percentage"), Some(60.0));
+        assert_eq!(values.get("opencode.monthly.percentage"), Some(60.0));
+        assert_eq!(values.get("opencode.limits.weekly_7d.available"), Some(1.0));
+        assert_eq!(
+            values.get("opencode.limits.weekly_7d.percentage"),
+            Some(45.0)
+        );
+        assert_eq!(
+            format_template(
+                "{opencode.limits.weekly_7d.label} {opencode.limits.weekly_7d.display:usage_badge}",
+                &values
+            ),
+            "7d 55%"
+        );
+        assert_eq!(
+            format_template(
+                "{opencode.limits.weekly_7d.reset.unix:utc_iso_date}",
+                &values
+            ),
+            "2026-09-21"
+        );
+
+        // An older cache may only contain the automatically selected month.
+        cache.as_object_mut().unwrap().remove("limits");
+        let old = context(&cache);
+        assert_eq!(old.get("opencode.limits.weekly_7d.available"), Some(0.0));
+        assert_eq!(
+            format_template("{opencode.limits.weekly_7d:usage_line}", &old),
+            "--"
+        );
+    }
+
+    #[test]
     fn console_status_preserves_idle_rolling_window_without_reset() {
         let json = GO_STATUS_JSON
             .replace("\"250000000\"", "\"0\"")
@@ -788,6 +850,7 @@ mod tests {
         let (section, label) = select_long_window(&usage);
         assert!(section.available);
         assert_eq!(label.as_deref(), Some("30d"));
+        assert!(usage_data_from_dashboard(&usage).unwrap().limits.is_empty());
         assert!(!select_long_window(&DashboardUsage::default()).0.available);
     }
 
