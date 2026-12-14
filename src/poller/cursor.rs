@@ -16,6 +16,11 @@ const CURSOR_CURRENT_PERIOD_URL: &str =
     "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
 const CURSOR_SESSION_TOKEN_ENV: &str = "CURSOR_SESSION_TOKEN";
 const CURSOR_ACCESS_TOKEN_KEY: &str = "cursorAuth/accessToken";
+/// Cursor builds with `cursor.storage.authTokenEncryptionAtRest` store the
+/// token as this prefix plus base64 of Electron `safeStorage` ciphertext.
+/// Without that rollout, or without a usable OS secret store, they keep the
+/// plain JWT, so both forms must be read.
+const CURSOR_SAFE_STORAGE_PREFIX: &str = "cursor-safe-storage:v1:";
 
 /// Bearer token plus the dashboard cookie, both derived from the same local
 /// login. Each Cursor endpoint authenticates differently.
@@ -91,7 +96,8 @@ fn read_cursor_auth() -> Option<CursorAuth> {
         return cursor_auth_from_environment(&token);
     }
 
-    let access_token = read_cursor_access_token_from_state_db()?;
+    let stored = read_cursor_access_token_from_state_db()?;
+    let access_token = decode_stored_access_token(&stored, cursor_os_crypt_key)?;
     let cookie = cursor_cookie_from_access_token(&access_token)?;
     Some(CursorAuth {
         access_token,
@@ -188,6 +194,37 @@ fn cursor_state_db_path() -> Option<PathBuf> {
         .join("globalStorage")
         .join("state.vscdb");
     path.is_file().then_some(path)
+}
+
+/// Decrypt a `safeStorage`-wrapped token with the key Cursor keeps in its
+/// `Local State`; any other stored value is already the token itself.
+fn decode_stored_access_token(
+    stored: &str,
+    key: impl FnOnce() -> Option<Vec<u8>>,
+) -> Option<String> {
+    let Some(encrypted) = stored.strip_prefix(CURSOR_SAFE_STORAGE_PREFIX) else {
+        return Some(stored.to_string());
+    };
+    let Some(key) = key() else {
+        diagnose::log(
+            "Cursor access token is encrypted, but Cursor's Local State key is unreadable",
+        );
+        return None;
+    };
+    let Some(plaintext) = super::claude_desktop::decrypt_os_crypt_value(encrypted, &key) else {
+        diagnose::log("unable to decrypt Cursor access token");
+        return None;
+    };
+    String::from_utf8(plaintext)
+        .ok()
+        .filter(|token| !token.is_empty())
+}
+
+fn cursor_os_crypt_key() -> Option<Vec<u8>> {
+    let path = crate::known_folders::roaming_app_data_dir()?
+        .join("Cursor")
+        .join("Local State");
+    super::claude_desktop::os_crypt_key(&path)
 }
 
 fn read_cursor_access_token_from_state_db() -> Option<String> {
@@ -329,6 +366,13 @@ fn fetch_cursor_usage_summary(cookie: &str) -> Result<UsageData, PollError> {
         diagnose::log("Cursor usage-summary response missing plan usage");
         PollError::RequestFailed
     })
+}
+
+/// Parses a saved response body as a poll would, for the provider contract test
+/// in `poller::tests`.
+#[cfg(test)]
+pub(super) fn usage_from_fixture(body: &str) -> Option<UsageData> {
+    cursor_usage_from_current_period(&serde_json::from_str(body).ok()?)
 }
 
 fn cursor_usage_from_current_period(value: &serde_json::Value) -> Option<UsageData> {
@@ -484,6 +528,29 @@ mod tests {
             cursor_cookie_from_access_token(jwt).as_deref(),
             Some("user_123%3A%3Aheader.eyJzdWIiOiJhdXRoMHx1c2VyXzEyMyJ9.signature")
         );
+    }
+
+    #[test]
+    fn decrypts_safe_storage_tokens_and_keeps_plaintext_ones() {
+        // A fake JWT sealed as Cursor does: "v10" || nonce || ciphertext || tag
+        // under a test key of 32 sevens.
+        let sealed = "cursor-safe-storage:v1:djEwAAECAwQFBgcICQoLcOSIFHh79ywO+J/4tREFtYh23upAMBh8XrZS2byBFF2kKj+v7oUI04eMpNg9g8BBkTrCm2+6vDR/85qVHPUaPss=";
+        let jwt = "header.eyJzdWIiOiJhdXRoMHx1c2VyXzEyMyJ9.signature";
+        let key = || Some(vec![7u8; 32]);
+
+        assert_eq!(
+            decode_stored_access_token(sealed, key).as_deref(),
+            Some(jwt)
+        );
+        // Builds outside the encryption rollout still store the plain JWT,
+        // and must not need the key.
+        assert_eq!(
+            decode_stored_access_token(jwt, || panic!("key read for plaintext")).as_deref(),
+            Some(jwt)
+        );
+        assert!(decode_stored_access_token(sealed, || None).is_none());
+        assert!(decode_stored_access_token(sealed, || Some(vec![8u8; 32])).is_none());
+        assert!(decode_stored_access_token("cursor-safe-storage:v1:!!!", key).is_none());
     }
 
     #[test]

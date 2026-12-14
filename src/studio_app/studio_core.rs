@@ -1,5 +1,25 @@
 use super::*;
 
+/// Left plus right inner margin of the navigation menu.
+const NAV_MENU_MARGIN: f32 = 16.0;
+
+/// Navigation pages and their English titles, in menu order.
+pub(super) const NAV_PAGES: [(Page, &str); 5] = [
+    (Page::Settings, "Settings"),
+    (Page::Studio, "Theme Studio"),
+    (Page::ContextMenus, "Context Menus"),
+    (Page::Assets, "Assets"),
+    (Page::Diagnostics, "Diagnostics"),
+];
+
+/// The navigation menu keeps its default width and widens when a translated
+/// page title would not fit.
+pub(super) fn nav_menu_width<'a>(ui: &egui::Ui, titles: impl Iterator<Item = &'a str>) -> f32 {
+    titles
+        .map(|title| crate::ui::components::navigation::item_width(ui, title) + NAV_MENU_MARGIN)
+        .fold(DEFAULT_MENU_WIDTH, f32::max)
+}
+
 fn clock_refresh_delay(interval: Duration) -> Duration {
     let interval_ms = interval.as_millis().max(1);
     let elapsed_ms = SystemTime::now()
@@ -29,12 +49,12 @@ impl StudioApp {
             .with_poll_state(self.usage_poll_ok, self.usage_has_error)
             .with_language(language)
             .with_countdown(self.settings.usage_countdown)
+            .with_windows_default_font(self.settings.use_windows_default_font)
             .with_antigravity_pools(
                 self.settings.antigravity_gemini_enabled(),
                 self.settings.antigravity_external_enabled(),
                 1.0,
             )
-            .with_opencode_long_window(self.settings.opencode_long_window)
     }
 
     pub(super) fn theme_runtime_for_surface(&self, surface_index: usize) -> ThemeRuntime {
@@ -922,10 +942,10 @@ impl StudioApp {
         let response = ui
             .scope(|ui| {
                 ui.add_enabled_ui(!self.update_status.is_busy(), |ui| {
-                    let icon_id = ui.id().with("version-update-icon");
+                    let icon_id = egui::IdSalt::new("version-update-icon");
                     let version = format!("v{}", env!("CARGO_PKG_VERSION"));
                     let background = ui.painter().add(egui::Shape::Noop);
-                    let button = egui::AtomLayout::new((
+                    let button = egui::WidgetAtom::new((
                         egui::RichText::new(&version).size(16.0).color(muted()),
                         egui::Atom::custom(icon_id, egui::vec2(12.0, 12.0)),
                     ))
@@ -953,11 +973,7 @@ impl StudioApp {
                         );
                     }
                     button.response.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::WidgetType::Button,
-                            ui.is_enabled(),
-                            &version,
-                        )
+                        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &version)
                     });
                     if let Some(rect) = button.rect(icon_id) {
                         crate::ui::components::icon::paint_centered_icon(
@@ -988,12 +1004,14 @@ impl StudioApp {
 
         let language = self.language();
         let full_height = ui.available_height();
+        let pages = NAV_PAGES.map(|(page, title)| (page, language.text(title)));
+        let menu_width = nav_menu_width(ui, pages.iter().map(|(_, title)| *title));
         ui.horizontal(|ui| {
             ui.allocate_ui_with_layout(
-                egui::vec2(DEFAULT_MENU_WIDTH, full_height),
+                egui::vec2(menu_width, full_height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
-                    ui.set_width(DEFAULT_MENU_WIDTH);
+                    ui.set_width(menu_width);
                     ui.set_min_height(full_height);
                     ui.painter().rect_filled(ui.max_rect(), 0.0, menu_surface());
                     egui::Frame::new()
@@ -1004,33 +1022,13 @@ impl StudioApp {
                             bottom: 4,
                         })
                         .show(ui, |ui| {
-                            ui.set_width(DEFAULT_MENU_WIDTH - 16.0);
-                            nav(
-                                ui,
-                                &mut self.page,
-                                Page::Settings,
-                                language.text("Settings"),
-                            );
-                            nav(
-                                ui,
-                                &mut self.page,
-                                Page::Studio,
-                                language.text("Theme Studio"),
-                            );
-                            nav(
-                                ui,
-                                &mut self.page,
-                                Page::ContextMenus,
-                                language.text("Context Menus"),
-                            );
-                            nav(ui, &mut self.page, Page::Assets, language.text("Assets"));
-                            ui.separator();
-                            nav(
-                                ui,
-                                &mut self.page,
-                                Page::Diagnostics,
-                                language.text("Diagnostics"),
-                            );
+                            ui.set_width(menu_width - NAV_MENU_MARGIN);
+                            for (page, title) in pages {
+                                if page == Page::Diagnostics {
+                                    ui.separator();
+                                }
+                                nav(ui, &mut self.page, page, title);
+                            }
                             ui.allocate_ui_with_layout(
                                 ui.available_size(),
                                 egui::Layout::bottom_up(egui::Align::Min),

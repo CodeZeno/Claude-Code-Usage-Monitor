@@ -1,5 +1,6 @@
 //! Physical taskbar occupancy. Shell accessibility calls stay on a dedicated
 //! MTA thread; neither the UI thread nor the Explorer watchdog waits for them.
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
 use super::*;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
@@ -8,6 +9,10 @@ use windows::Win32::UI::Accessibility::*;
 
 const MAX_SAMPLE_AGE: Duration = Duration::from_secs(6);
 static OCCUPANCY: Mutex<Vec<(SendHwnd, Occupancy, Instant)>> = Mutex::new(Vec::new());
+/// Notification area last measured on each taskbar, with the taskbar bounds it
+/// was measured in. Unlike OCCUPANCY it outlives a failed or hidden sample: an
+/// unreadable bar is unknown, not proof that its clock is gone.
+static MEASURED_TRAYS: Mutex<Vec<(SendHwnd, RECT, RECT)>> = Mutex::new(Vec::new());
 
 #[derive(Clone, Debug)]
 pub(super) struct Occupancy {
@@ -37,6 +42,17 @@ impl Occupancy {
         self.reserved
             .iter()
             .any(|fixed| intersection(item, *fixed) == Some(item))
+    }
+
+    /// Extent of the fixed notification-area controls. A secondary taskbar
+    /// has no TrayNotifyWnd, so its clock is known only from this measurement.
+    pub fn reserved_extent(&self) -> Option<RECT> {
+        self.reserved.iter().copied().reduce(|a, b| RECT {
+            left: a.left.min(b.left),
+            top: a.top.min(b.top),
+            right: a.right.max(b.right),
+            bottom: a.bottom.max(b.bottom),
+        })
     }
 
     pub fn overlaps_app_controls(&self, widget: RECT) -> bool {
@@ -117,6 +133,7 @@ impl Occupancy {
 }
 
 pub(super) fn cached(hwnd: HWND, bounds: RECT) -> Option<Occupancy> {
+    // SAFETY: IsWindowVisible takes no pointers and returns false for a stale handle.
     if !unsafe { IsWindowVisible(hwnd).as_bool() } {
         return None;
     }
@@ -140,6 +157,31 @@ fn find_sample(
         .map(|(_, sample, _)| sample.clone())
 }
 
+fn measured_trays() -> MutexGuard<'static, Vec<(SendHwnd, RECT, RECT)>> {
+    MEASURED_TRAYS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The notification area measured on a taskbar that still has these bounds.
+pub(super) fn measured_tray(hwnd: HWND, bounds: RECT) -> Option<RECT> {
+    find_tray(&measured_trays(), hwnd, bounds)
+}
+
+fn find_tray(trays: &[(SendHwnd, RECT, RECT)], hwnd: HWND, bounds: RECT) -> Option<RECT> {
+    trays
+        .iter()
+        .find(|(handle, measured_in, _)| handle.to_hwnd() == hwnd && *measured_in == bounds)
+        .map(|(_, _, tray)| *tray)
+}
+
+/// Only a successful sample replaces a taskbar's entry, including with "no
+/// notification area" after the clock is turned off.
+fn record_tray(trays: &mut Vec<(SendHwnd, RECT, RECT)>, hwnd: HWND, sample: &Occupancy) {
+    trays.retain(|(handle, _, _)| handle.to_hwnd() != hwnd);
+    if let Some(tray) = sample.reserved_extent() {
+        trays.push((SendHwnd::from_hwnd(hwnd), sample.bounds, tray));
+    }
+}
+
 // Some Win10/third-party shells expose task buttons through legacy UIA proxies.
 // Use control roles, not localized titles or Windows-11-only class names.
 fn occupies_space(role: UIA_CONTROLTYPE_ID) -> bool {
@@ -156,17 +198,23 @@ fn occupies_space(role: UIA_CONTROLTYPE_ID) -> bool {
     .contains(&role)
 }
 
-struct ComApartment;
+/// Initializes COM on this thread until dropped. The raw pointer marker keeps
+/// the guard on its thread, so CoUninitialize runs where CoInitializeEx did.
+struct ComApartment(std::marker::PhantomData<*const ()>);
 impl ComApartment {
     fn new() -> windows::core::Result<Self> {
+        // SAFETY: CoInitializeEx takes no pointers here (reserved is None); a guard is
+        // only returned on success, so Drop's CoUninitialize balances this call.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         }
-        Ok(Self)
+        Ok(Self(std::marker::PhantomData))
     }
 }
 impl Drop for ComApartment {
     fn drop(&mut self) {
+        // SAFETY: a guard exists only after CoInitializeEx succeeded, and it is not
+        // Send, so it is dropped on the thread that initialized COM.
         unsafe {
             CoUninitialize();
         }
@@ -181,6 +229,8 @@ struct Reader {
 
 impl Reader {
     fn new() -> windows::core::Result<Self> {
+        // SAFETY: the COM calls use interfaces just returned by CoCreateInstance and
+        // borrowed GUID/ID arguments; without an apartment they fail with an error.
         unsafe {
             let automation: IUIAutomation2 =
                 CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
@@ -211,6 +261,8 @@ impl Reader {
         &self,
         taskbar: native_interop::TaskbarWindow,
     ) -> windows::core::Result<Option<Occupancy>> {
+        // SAFETY: the UIA calls go through interfaces owned by `self` and returned
+        // elements, with borrowed arguments; taskbar handles are validated by Windows.
         unsafe {
             let bounds = taskbar.rect;
             if !IsWindowVisible(taskbar.hwnd).as_bool() || !taskbar_shown(bounds) {
@@ -314,8 +366,17 @@ pub(super) fn spawn_reader() {
             match Reader::new() {
                 Ok(reader) => loop {
                     let mut next = Vec::new();
-                    for taskbar in native_interop::find_taskbars() {
-                        match reader.read(taskbar) {
+                    let taskbars = native_interop::find_taskbars();
+                    // Forget taskbars that no longer exist (Explorer restart).
+                    measured_trays().retain(|(handle, _, _)| {
+                        taskbars.iter().any(|tb| tb.hwnd == handle.to_hwnd())
+                    });
+                    for taskbar in taskbars {
+                        let sample = reader.read(taskbar);
+                        if let Ok(Some(sample)) = &sample {
+                            record_tray(&mut measured_trays(), taskbar.hwnd, sample);
+                        }
+                        match sample {
                             Ok(Some(sample)) => next.push((
                                 SendHwnd::from_hwnd(taskbar.hwnd),
                                 sample,
@@ -511,7 +572,7 @@ mod tests {
     #[test]
     fn stale_failed_moved_and_recreated_taskbars_are_unknown_not_free() {
         let now = Instant::now();
-        let hwnd = HWND(1usize as *mut _);
+        let hwnd = HWND(std::ptr::dangling_mut());
         let other = HWND(2usize as *mut _);
         let bounds = rect(0, 1032, 1920, 1080);
         let sample = layout(bounds, vec![rect(700, 1032, 1220, 1080)]);
@@ -527,6 +588,36 @@ mod tests {
         )
         .is_none());
         assert!(find_sample(&[], hwnd, bounds, now).is_none());
+    }
+
+    #[test]
+    fn measured_tray_follows_the_latest_sample_of_the_same_taskbar_geometry() {
+        let hwnd = HWND(std::ptr::dangling_mut());
+        let bounds = rect(3840, 1593, 5760, 1641);
+        let clock = rect(5682, 1593, 5752, 1641);
+        let mut sample = layout(bounds, vec![rect(3895, 1593, 4203, 1641), clock]);
+        assert_eq!(sample.reserved_extent(), None);
+        sample.reserved.push(clock);
+        let mut trays = Vec::new();
+        record_tray(&mut trays, hwnd, &sample);
+        assert_eq!(find_tray(&trays, hwnd, bounds), Some(clock));
+        // A moved (auto-hidden, rescaled) or different taskbar is unknown.
+        assert_eq!(find_tray(&trays, hwnd, rect(3840, 1639, 5760, 1641)), None);
+        assert_eq!(find_tray(&trays, HWND(2usize as *mut _), bounds), None);
+
+        // Several notification-area controls are covered as one extent.
+        sample.reserved.push(rect(5600, 1593, 5682, 1641));
+        record_tray(&mut trays, hwnd, &sample);
+        assert_eq!(
+            find_tray(&trays, hwnd, bounds),
+            Some(rect(5600, 1593, 5752, 1641))
+        );
+        assert_eq!(trays.len(), 1);
+
+        // A sample without a clock (turned off in Settings) clears the entry.
+        sample.reserved.clear();
+        record_tray(&mut trays, hwnd, &sample);
+        assert_eq!(find_tray(&trays, hwnd, bounds), None);
     }
 
     #[test]

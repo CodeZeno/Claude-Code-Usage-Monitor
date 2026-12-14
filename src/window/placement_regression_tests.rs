@@ -46,7 +46,7 @@ pub(super) fn state_for(theme: ThemeDocument, placement: PlacementOverride) -> A
         window_state_timer_active: false,
         custom_theme_enabled: true,
         usage_countdown: false,
-        opencode_long_window: app_settings::OpenCodeLongWindow::Monthly,
+        use_windows_default_font: true,
         active_theme_path: None,
         active_theme: Some(theme),
         theme_clock_interval: None,
@@ -70,6 +70,14 @@ fn placement(nest: &str) -> PlacementOverride {
         tray_offset: 0,
         floating_host: None,
     }
+}
+
+#[test]
+fn font_setting_reaches_widget_runtime() {
+    let mut state = state_for(ThemeDocument::starter(), placement("taskbar"));
+    assert!(theme_runtime_from_state(&state).use_windows_default_font);
+    state.use_windows_default_font = false;
+    assert!(!theme_runtime_from_state(&state).use_windows_default_font);
 }
 
 #[test]
@@ -1050,6 +1058,125 @@ fn smart_anchoring_fractional_dpi_scaling() {
         Some(tray),
     );
     assert_eq!(rect.left, 1000);
+}
+
+#[test]
+fn drag_docked_widget_stays_clear_of_a_secondary_taskbar_clock() {
+    // A secondary taskbar has no TrayNotifyWnd; its clock is only measured.
+    let monitor = RECT {
+        left: 3840,
+        top: 561,
+        right: 5760,
+        bottom: 1641,
+    };
+    let taskbar = RECT {
+        top: 1593,
+        ..monitor
+    };
+    let clock = RECT {
+        left: 5682,
+        right: 5752,
+        ..taskbar
+    };
+    let occupancy = collision_fixture(taskbar, Some(clock), Some(4203));
+    let rect_for = |placement: &theme_engine::Placement, width, measured: Option<RECT>| {
+        let tray = positioning::placement_tray_rect(placement, None, || measured);
+        positioning::surface_screen_rect(placement, width, 46, 1.0, monitor, Some(taskbar), tray)
+    };
+    let edges = |rect: RECT| (rect.left, rect.right);
+
+    // Dropped 1436px along the bar, where it fits beside the clock.
+    let dragged = positioning::taskbar_dock_placement(1, 1436, 1.0, true);
+    let measured = occupancy.reserved_extent();
+    assert_eq!(measured, Some(clock));
+    assert_eq!(edges(rect_for(&dragged, 310, measured)), (5276, 5586));
+    // Enabling another provider widens it: it grows away from the clock.
+    assert_eq!(edges(rect_for(&dragged, 502, measured)), (5180, 5682));
+    // Before the first sample only the end of the bar is known.
+    assert_eq!(edges(rect_for(&dragged, 502, None)), (5258, 5760));
+
+    // A TrayNotifyWnd is used as is, without consulting the measurement.
+    let tray_window = RECT {
+        left: 5600,
+        ..taskbar
+    };
+    assert_eq!(
+        positioning::placement_tray_rect(&dragged, Some(tray_window), || unreachable!()),
+        Some(tray_window)
+    );
+    // Tray-referenced placements keep anchoring to the end of the bar.
+    let snapped = positioning::dock_placement(1, 0, 1.0, true);
+    assert_eq!(
+        positioning::placement_tray_rect(&snapped, None, || unreachable!()),
+        None
+    );
+    assert_eq!(edges(rect_for(&snapped, 310, measured)), (5450, 5760));
+}
+
+#[test]
+fn floating_flyouts_follow_primary_display_override() {
+    let mut theme = theme_engine::bundled_theme("stacked-rows")
+        .expect("stacked-rows is bundled")
+        .expect("stacked-rows parses");
+
+    // Add a floating surface explicitly authored on display 1 and a desktop
+    // surface on display 0 to ensure only companion floating surfaces follow.
+    let mut other_display_floating = theme.surfaces[1].clone();
+    other_display_floating.id = "secondary-display-floating".into();
+    other_display_floating.placement.reference.display = 1;
+    theme.surfaces.push(other_display_floating);
+
+    let mut desktop_companion = theme.surfaces[1].clone();
+    desktop_companion.id = "desktop-companion".into();
+    desktop_companion.placement.nest = SurfaceNest::Desktop;
+    desktop_companion.placement.reference.region = ReferenceRegion::Monitor;
+    desktop_companion.placement.reference.display = 0;
+    theme.surfaces.push(desktop_companion);
+
+    let authored_claude_popup = theme.surfaces[1].placement.clone();
+    let authored_codex_popup = theme.surfaces[2].placement.clone();
+    let authored_claude_tray = theme.surfaces[3].placement.clone();
+    let authored_codex_tray = theme.surfaces[4].placement.clone();
+    let authored_other_floating = theme.surfaces[5].placement.clone();
+    let authored_desktop = theme.surfaces[6].placement.clone();
+
+    // Move the primary widget from display 0 to display 2 (docked on taskbar).
+    positioning::override_primary_placement(
+        &mut theme,
+        positioning::dock_placement(2, 0, 1.0, true),
+    );
+
+    assert_eq!(theme.placement.reference.display, 2);
+    assert_eq!(theme.surfaces[0].placement.reference.display, 2);
+
+    // Flyouts authored on display 0 follow to display 2 with anchors/offsets intact.
+    let mut expected_claude = authored_claude_popup.clone();
+    expected_claude.reference.display = 2;
+    let mut expected_codex = authored_codex_popup.clone();
+    expected_codex.reference.display = 2;
+    assert_eq!(theme.surfaces[1].placement, expected_claude);
+    assert_eq!(theme.surfaces[2].placement, expected_codex);
+
+    // Tray icons, explicit other-display floating surfaces, and desktop surfaces stay put.
+    assert_eq!(theme.surfaces[3].placement, authored_claude_tray);
+    assert_eq!(theme.surfaces[4].placement, authored_codex_tray);
+    assert_eq!(theme.surfaces[5].placement, authored_other_floating);
+    assert_eq!(theme.surfaces[6].placement, authored_desktop);
+
+    // A second override on the same display (as in apply_floating_position) is idempotent.
+    positioning::override_primary_placement(&mut theme, positioning::floating_placement(2));
+    assert_eq!(theme.surfaces[1].placement, expected_claude);
+    assert_eq!(theme.surfaces[2].placement, expected_codex);
+    assert_eq!(theme.surfaces[5].placement, authored_other_floating);
+
+    // Moving back to display 0 brings the flyouts back as well.
+    positioning::override_primary_placement(
+        &mut theme,
+        positioning::dock_placement(0, 0, 1.0, true),
+    );
+    assert_eq!(theme.surfaces[1].placement, authored_claude_popup);
+    assert_eq!(theme.surfaces[2].placement, authored_codex_popup);
+    assert_eq!(theme.surfaces[5].placement, authored_other_floating);
 }
 
 // Fixture for the traditional leading-apps/trailing-tray arrangement. The

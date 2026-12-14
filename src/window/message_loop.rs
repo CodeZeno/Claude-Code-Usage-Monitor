@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +43,15 @@ pub(super) unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         WM_NCHITTEST => LRESULT(HTCLIENT as isize),
+        // DefWindowProc sends WM_MOUSEACTIVATE to a child's parent first. For a
+        // taskbar-hosted surface that is a synchronous call into Shell_TrayWnd
+        // on every button press; a hang dump caught Explorer's taskbar thread
+        // stuck in UI Automation while handling exactly that message (from a
+        // right-button press), with this thread waiting on it. The surface is
+        // never activated anyway, so answer here and keep Explorer out of it.
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // Same parent forwarding: the surface has no use for them either.
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL | WM_APPCOMMAND | WM_CONTEXTMENU => LRESULT(0),
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let _ = BeginPaint(hwnd, &mut ps);
@@ -187,14 +198,19 @@ pub(super) unsafe extern "system" fn wnd_proc(
             schedule_auto_update_check(hwnd);
             LRESULT(0)
         }
-        WM_SETCURSOR if set_surface_cursor(hwnd) => LRESULT(1),
-        WM_SETCURSOR => DefWindowProcW(hwnd, msg, wparam, lparam),
+        WM_SETCURSOR => {
+            set_surface_cursor(hwnd);
+            LRESULT(1)
+        }
         WM_LBUTTONDOWN => {
             widget_tooltip::hide();
+            // SAFETY: SetCapture takes no pointers; `hwnd` is the window whose procedure
+            // is running, on the thread that owns it, as capture requires.
             unsafe {
                 let _ = SetCapture(hwnd);
             }
             let mut pt = POINT::default();
+            // SAFETY: GetCursorPos writes only to the live local POINT for the call.
             let _ = unsafe { GetCursorPos(&mut pt) };
             let rect = native_interop::get_window_rect_safe(hwnd).unwrap_or_default();
             let mut state = lock_state();
@@ -212,13 +228,16 @@ pub(super) unsafe extern "system" fn wnd_proc(
         }
         WM_MOUSEMOVE => {
             let mut pt = POINT::default();
+            // SAFETY: GetCursorPos writes only to the live local POINT for the call.
             let _ = unsafe { GetCursorPos(&mut pt) };
 
             let (should_start_drag, is_dragging) = {
                 let mut state = lock_state();
                 if let Some(s) = state.as_mut() {
                     if s.pending_drag && !s.dragging {
+                        // SAFETY: GetSystemMetrics takes only an index and has no preconditions.
                         let cx_drag = unsafe { GetSystemMetrics(SM_CXDRAG) };
+                        // SAFETY: as above.
                         let cy_drag = unsafe { GetSystemMetrics(SM_CYDRAG) };
                         let dx = (pt.x - s.drag_start_cursor.x).abs();
                         let dy = (pt.y - s.drag_start_cursor.y).abs();
@@ -247,6 +266,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     }
                 }
                 native_interop::make_popup(hwnd, true);
+                // SAFETY: SetCapture takes no pointers; `hwnd` is this procedure's window,
+                // used on its owning thread.
                 unsafe {
                     let _ = SetCapture(hwnd);
                 }
@@ -357,6 +378,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     }
 
                     let (final_x, final_y) = snapped_pos.unwrap_or((origin_x, origin_y));
+                    // SAFETY: SetWindowPos takes no pointers; `hwnd` is the surface whose window
+                    // procedure is running on its owning thread, and Windows validates it anyway.
                     unsafe {
                         let _ = SetWindowPos(
                             hwnd,
@@ -422,6 +445,7 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 return LRESULT(0);
             }
             let mut pt = POINT::default();
+            // SAFETY: GetCursorPos writes only to the live local POINT for the call.
             let _ = unsafe { GetCursorPos(&mut pt) };
 
             if released.dragging {
@@ -605,6 +629,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
                         }
                     }
                     save_state_settings();
+                    // SAFETY: SetWindowPos takes no pointers; `hwnd` is the surface whose window
+                    // procedure is running on its owning thread, and Windows validates it anyway.
                     unsafe {
                         let _ = SetWindowPos(
                             hwnd,
@@ -706,6 +732,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     s.is_switching_window_style = false;
                 }
 
+                // SAFETY: SetWindowPos takes no pointers; `hwnd` is the surface whose window
+                // procedure is running on its owning thread, and Windows validates it anyway.
                 unsafe {
                     let _ = SetWindowPos(
                         hwnd,
@@ -833,6 +861,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
                                     && s.show_antigravity_external
                                     && s.providers.contains(ProviderId::Antigravity);
                                 if !dual_mode {
+                                    // SAFETY: KillTimer takes no pointers, and Windows
+                                    // validates the controller handle.
                                     unsafe {
                                         let _ = kill_controller_timer(
                                             Some(hwnd),
@@ -1021,6 +1051,9 @@ mod tests {
         // instead of permanently deadlocking the test process.
         let state = lock_state();
         let (completed, completion) = std::sync::mpsc::channel();
+        // SAFETY: the worker creates, drives and destroys its own message-only window;
+        // `class` outlives CreateWindowExW, `queued` is a live local for PeekMessageW,
+        // and WM_APP_TRAY's wParam/lParam are plain integers, not pointers.
         let worker = std::thread::spawn(move || unsafe {
             let class = native_interop::wide_str("STATIC");
             let hwnd = CreateWindowExW(
@@ -1081,5 +1114,102 @@ mod tests {
         drop(state);
         worker.join().expect("tray callback test thread");
         result.expect("tray callbacks must return without waiting for STATE");
+    }
+
+    #[test]
+    fn hosted_surface_never_forwards_mouse_messages_to_its_parent() {
+        // Stands in for Shell_TrayWnd: DefWindowProc of a child forwards these
+        // to the parent synchronously, which in production is Explorer.
+        static FORWARDED: AtomicU32 = AtomicU32::new(0);
+        unsafe extern "system" fn parent_proc(
+            hwnd: HWND,
+            msg: u32,
+            wparam: WPARAM,
+            lparam: LPARAM,
+        ) -> LRESULT {
+            if matches!(
+                msg,
+                WM_MOUSEACTIVATE
+                    | WM_SETCURSOR
+                    | WM_MOUSEWHEEL
+                    | WM_MOUSEHWHEEL
+                    | WM_APPCOMMAND
+                    | WM_CONTEXTMENU
+            ) {
+                FORWARDED.fetch_add(1, Ordering::SeqCst);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+
+        // SAFETY: the test thread registers the class (its name kept alive by `class`),
+        // creates both windows and destroys them; parent_proc matches WNDPROC, and the
+        // procedures are called with these live windows and integer-only parameters.
+        unsafe {
+            let class = native_interop::wide_str("ClaudeCodeUsageForwardingParentTest");
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(parent_proc),
+                hInstance: GetModuleHandleW(PCWSTR::null()).unwrap().into(),
+                lpszClassName: PCWSTR(class.as_ptr()),
+                ..Default::default()
+            });
+            let parent = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                PCWSTR(class.as_ptr()),
+                PCWSTR::null(),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let child = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                windows::core::w!("STATIC"),
+                PCWSTR::null(),
+                WS_CHILD,
+                0,
+                0,
+                10,
+                10,
+                Some(parent),
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+            // The harness observes forwarding when DefWindowProc handles it.
+            let press = LPARAM(((WM_RBUTTONDOWN as isize) << 16) | HTCLIENT as isize);
+            DefWindowProcW(child, WM_MOUSEACTIVATE, WPARAM(parent.0 as usize), press);
+            assert_eq!(FORWARDED.swap(0, Ordering::SeqCst), 1);
+
+            let hover = LPARAM(((WM_MOUSEMOVE as isize) << 16) | HTCLIENT as isize);
+            let procedures: [WNDPROC; 2] = [Some(wnd_proc), Some(mirror_wnd_proc)];
+            for procedure in procedures.into_iter().flatten() {
+                assert_eq!(
+                    procedure(child, WM_MOUSEACTIVATE, WPARAM(parent.0 as usize), press).0,
+                    MA_NOACTIVATE as isize
+                );
+                assert_eq!(
+                    procedure(child, WM_SETCURSOR, WPARAM(child.0 as usize), hover).0,
+                    1
+                );
+                for msg in [WM_MOUSEWHEEL, WM_MOUSEHWHEEL, WM_APPCOMMAND, WM_CONTEXTMENU] {
+                    assert_eq!(procedure(child, msg, WPARAM(0), LPARAM(0)).0, 0);
+                }
+            }
+            let forwarded = FORWARDED.load(Ordering::SeqCst);
+            let _ = DestroyWindow(child);
+            let _ = DestroyWindow(parent);
+            assert_eq!(
+                forwarded, 0,
+                "surface forwarded a mouse message to its host"
+            );
+        }
     }
 }

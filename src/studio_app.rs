@@ -1,4 +1,5 @@
 //! DPI-aware settings dashboard and visual theme studio, hosted in a separate process.
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -87,6 +88,7 @@ use crate::ui::tokens::{
 };
 
 const DEFAULT_LIVE_APPLY: bool = false;
+const _: () = assert!(!DEFAULT_LIVE_APPLY, "Live apply must be opt-in");
 const CONTEXT_MENU_SUBMENU_OVERLAP: f32 = 2.0;
 
 #[derive(Clone, Copy)]
@@ -152,6 +154,8 @@ pub fn handle_cli_mode(args: &[String]) -> bool {
                 // Release our process slot before starting a fresh WARP dashboard. The
                 // child claims the same guard, so concurrent launch requests still coalesce.
                 if let Some(handle) = dashboard_instance.take() {
+                    // SAFETY: `take()` moves the mutex handle from claim_instance out of the
+                    // Option, so it is closed exactly once and never used afterwards.
                     unsafe {
                         let _ = windows::Win32::Foundation::CloseHandle(handle);
                     }
@@ -162,6 +166,8 @@ pub fn handle_cli_mode(args: &[String]) -> bool {
         })
     };
     if let Some(handle) = dashboard_instance.take() {
+        // SAFETY: `take()` moves the mutex handle out of the Option (empty if the WARP path
+        // already closed it), so it is closed exactly once and never used afterwards.
         unsafe {
             let _ = windows::Win32::Foundation::CloseHandle(handle);
         }
@@ -242,7 +248,7 @@ fn run_dashboard(
 ) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Usage Monitor")
+            .with_title(crate::dashboard::DASHBOARD_TITLE)
             .with_inner_size([width, height])
             .with_icon(icon),
         renderer: eframe::Renderer::Glow,
@@ -382,6 +388,9 @@ struct PreviewRenderRequest {
     usage: Option<AppUsageData>,
     runtime: ThemeRuntime,
     scale: f64,
+    /// The requesting thread's pinned render environment, so snapshot tests
+    /// get the same preview on any machine. `None` in the app.
+    environment: Option<theme_engine::FixedRenderEnvironment>,
 }
 
 struct PreviewRenderResult {
@@ -430,31 +439,39 @@ impl PreviewRenderer {
                     state.pending.take().expect("pending preview request")
                 };
 
-                let mut rendered = if (request.scale - 1.0).abs() < f64::EPSILON {
-                    theme_engine::render_theme_surface_with_runtime(
+                let render = || {
+                    let mut rendered = if (request.scale - 1.0).abs() < f64::EPSILON {
+                        theme_engine::render_theme_surface_with_runtime(
+                            &request.theme,
+                            request.key.surface_index,
+                            request.usage.as_ref(),
+                            request.runtime,
+                        )
+                    } else {
+                        theme_engine::render_theme_surface_with_runtime_at_scale(
+                            &request.theme,
+                            request.key.surface_index,
+                            request.usage.as_ref(),
+                            request.runtime,
+                            request.scale,
+                        )
+                    };
+                    if !theme_engine::surface_should_render(
                         &request.theme,
                         request.key.surface_index,
                         request.usage.as_ref(),
                         request.runtime,
-                    )
-                } else {
-                    theme_engine::render_theme_surface_with_runtime_at_scale(
-                        &request.theme,
-                        request.key.surface_index,
-                        request.usage.as_ref(),
-                        request.runtime,
-                        request.scale,
-                    )
+                    ) {
+                        rendered.pixels.fill(0);
+                    }
+                    rendered
                 };
-                let _render_warnings = &rendered.warnings;
-                if !theme_engine::surface_should_render(
-                    &request.theme,
-                    request.key.surface_index,
-                    request.usage.as_ref(),
-                    request.runtime,
-                ) {
-                    rendered.pixels.fill(0);
-                }
+                let rendered = match request.environment.clone() {
+                    Some(environment) => {
+                        theme_engine::with_fixed_render_environment(environment, render)
+                    }
+                    None => render(),
+                };
 
                 let superseded = {
                     let (lock, _) = &*worker_mailbox;
@@ -808,6 +825,9 @@ fn style_native_titlebar(context: &impl HasWindowHandle) {
     let surface_color = 0x0020_2020u32;
     let border_color = 0x0054_5454u32;
     let text_color = 0x00F0_F0F0u32;
+    // SAFETY: `hwnd` is the live Win32 window borrowed from `context` on its UI thread. The
+    // WM_SETICON messages carry icon handles, not pointers, and DwmSetWindowAttribute reads
+    // one `u32` from a live local whose size is passed with it.
     unsafe {
         if !large_icon.is_invalid() {
             let _ = SendMessageW(

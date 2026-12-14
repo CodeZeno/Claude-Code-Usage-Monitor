@@ -85,13 +85,11 @@ pub struct UsageData {
     /// Kept separate from `weekly` so themes can choose how to display it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly: Option<UsageSection>,
-    /// The raw 7-day window for OpenCode, always set when available, independent
-    /// of the `weekly` auto-selection. Themes read this when
-    /// `opencode_long_window` is `Weekly` or `Both`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weekly_7d: Option<UsageSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credits: Option<CreditsSection>,
+    /// Grok's observed prepaid balance, retained even while the pool is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grok_prepaid: Option<Box<CreditBalance>>,
     /// Additional API quotas, exposed only through opt-in theme bindings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<UsageLimit>,
@@ -132,17 +130,16 @@ impl UsageData {
         [&self.session, &self.weekly]
             .into_iter()
             .chain(self.monthly.iter())
-            .chain(self.weekly_7d.iter())
             .chain(self.limits.iter().map(|limit| &limit.usage))
             .chain(external_sections)
     }
 }
 
-/// Codex reports a credit balance with no ceiling, so the denominator has to
+/// Codex and prepaid Grok accounts report a balance with no ceiling, so the denominator has to
 /// be learned: any rise in the balance is a top-up, and the balance recorded
 /// at that moment becomes what the gauge measures against until the next one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct CodexCreditsState {
+pub struct CreditBalance {
     /// Account whose balance this state belongs to. Older state files did not
     /// record it and are deliberately re-seeded when an account ID is now
     /// available, rather than risking a gauge based on another account.
@@ -153,6 +150,21 @@ pub struct CodexCreditsState {
     /// Balance recorded at the last observed top-up, in raw credits. Seeded
     /// from the first balance we ever see.
     pub baseline: f64,
+}
+
+impl CreditBalance {
+    /// A partial top-up can still leave the balance below the old baseline.
+    /// Compare with the last poll and start over when the account changes.
+    pub fn observe(previous: Option<&Self>, account_id: Option<&str>, balance: f64) -> Self {
+        let baseline = previous
+            .filter(|state| state.account_id.as_deref() == account_id && balance <= state.balance)
+            .map_or(balance, |state| state.baseline.max(balance));
+        Self {
+            account_id: account_id.map(str::to_owned),
+            balance,
+            baseline,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -261,7 +273,9 @@ impl AppUsageData {
                 .is_some_and(|selected| *selected == account.profile);
         }
         for provider in [ProviderId::Claude, ProviderId::Codex] {
-            let configured = settings.get(provider).unwrap();
+            let Some(configured) = settings.get(provider) else {
+                continue;
+            };
             let tracked = self
                 .accounts
                 .iter()
@@ -635,38 +649,6 @@ mod tests {
         // `antigravity` means the external pool; Gemini figures must never fill it.
         assert!(json.get("antigravity").is_none());
         assert!(json.get("antigravity_external").is_none());
-    }
-
-    #[test]
-    fn weekly_7d_field_round_trips_and_stays_absent_when_not_set() {
-        // Present: serialises and deserialises correctly.
-        let section = UsageSection {
-            available: true,
-            percentage: 37.5,
-            resets_at: None,
-        };
-        let data = UsageData {
-            weekly_7d: Some(section.clone()),
-            ..Default::default()
-        };
-        let json = serde_json::to_value(&data).unwrap();
-        assert_eq!(json["weekly_7d"]["percentage"], 37.5);
-        let decoded: UsageData = serde_json::from_value(json).unwrap();
-        assert_eq!(decoded.weekly_7d.as_ref().unwrap().percentage, 37.5);
-
-        // Absent: skipped from serialisation (no phantom key).
-        let empty = UsageData::default();
-        let json = serde_json::to_value(&empty).unwrap();
-        assert!(
-            json.get("weekly_7d").is_none(),
-            "weekly_7d must be omitted when None"
-        );
-        let decoded: UsageData = serde_json::from_value(json).unwrap();
-        assert!(decoded.weekly_7d.is_none());
-
-        // sections() iterator includes weekly_7d when present.
-        let sections: Vec<_> = data.sections().collect();
-        assert!(sections.iter().any(|s| s.percentage == 37.5));
     }
 
     #[test]

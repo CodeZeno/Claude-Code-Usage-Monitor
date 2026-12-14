@@ -91,6 +91,35 @@ fn verified_source_can_replace_the_installed_binary() {
 }
 
 #[test]
+fn failed_replacement_never_deletes_the_only_copy_in_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("missing-download.exe");
+    let target = dir.path().join("app.exe");
+    let backup = backup_path_for(&target);
+    // A previous restore failed: the installed exe survives only as the backup.
+    std::fs::write(&backup, b"original").unwrap();
+
+    let error =
+        replace_target_binary_with_retries(&target, &source, 3, Duration::ZERO).unwrap_err();
+
+    assert!(error.contains(&backup.display().to_string()), "{error}");
+    assert_eq!(std::fs::read(&backup).unwrap(), b"original");
+}
+
+#[test]
+fn failed_copy_restores_the_installed_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("missing-download.exe");
+    let target = dir.path().join("app.exe");
+    std::fs::write(&target, b"original").unwrap();
+
+    replace_target_binary_with_retries(&target, &source, 2, Duration::ZERO).unwrap_err();
+
+    assert_eq!(std::fs::read(&target).unwrap(), b"original");
+    assert!(!backup_path_for(&target).exists());
+}
+
+#[test]
 fn updater_agent_rejects_plain_http() {
     let error = build_agent()
         .unwrap()
@@ -244,6 +273,7 @@ fn v(version: &str) -> Version {
 fn winget_result(current: &str, listed: &[&str]) -> String {
     let listed = listed.iter().map(|version| v(version)).collect::<Vec<_>>();
     match winget_update_result(&v(current), &listed) {
+        UpdateCheckResult::ManagedExternally => panic!("WinGet must check its source"),
         UpdateCheckResult::UpToDate => "up to date".into(),
         UpdateCheckResult::Available(AvailableUpdate::Winget { version }) => {
             format!("winget {version}")
@@ -350,6 +380,45 @@ fn source_errors_never_fall_back_to_the_other_channel() {
         || Err("WinGet unavailable".into()),
     );
     assert_eq!(winget.unwrap_err(), "WinGet unavailable");
+}
+
+#[test]
+fn chocolatey_leaves_updates_to_the_package_manager_without_network_checks() {
+    assert!(matches!(
+        check_channel_updates(
+            InstallChannel::Chocolatey,
+            || panic!("Chocolatey must not contact GitHub"),
+            || panic!("Chocolatey must not invoke WinGet"),
+        )
+        .unwrap(),
+        UpdateCheckResult::ManagedExternally
+    ));
+}
+
+#[test]
+fn only_portable_installations_replace_their_own_executable() {
+    assert!(ensure_self_update_channel(InstallChannel::Portable).is_ok());
+    for channel in [InstallChannel::Winget, InstallChannel::Chocolatey] {
+        assert_eq!(
+            ensure_self_update_channel(channel).unwrap_err(),
+            "This installation must be updated through its package manager."
+        );
+    }
+}
+
+#[test]
+fn chocolatey_marker_identifies_custom_install_directories() {
+    let root = tempfile::tempdir().unwrap();
+    let executable = root.path().join("claude-code-usage-monitor.exe");
+    let marker = root.path().join("chocolatey-package");
+    assert!(!is_chocolatey_install_path(&executable));
+    std::fs::write(&marker, "another-package").unwrap();
+    assert!(!is_chocolatey_install_path(&executable));
+    std::fs::write(&marker, "claude-code-usage-monitor\r\n").unwrap();
+    assert!(is_chocolatey_install_path(&executable));
+    let sibling = root.path().join("portable");
+    std::fs::create_dir(&sibling).unwrap();
+    assert!(!is_chocolatey_install_path(&sibling.join("app.exe")));
 }
 
 #[test]

@@ -2,7 +2,8 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use serde::Deserialize;
@@ -142,30 +143,101 @@ where
     }
 }
 
-fn installed_oauth_clients() -> Vec<(String, String)> {
+type OAuthClients = Vec<(String, String)>;
+
+/// The OAuth clients found in an installed Antigravity binary, kept with the
+/// binary's size and modification time so an update is rescanned instead of
+/// reading the whole binary (about 200 MB) on every token refresh.
+struct CachedOAuthClients {
+    path: PathBuf,
+    stamp: FileStamp,
+    clients: OAuthClients,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+fn file_stamp(path: &Path) -> Option<FileStamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some(FileStamp {
+        len: metadata.len(),
+        modified: metadata.modified().ok(),
+    })
+}
+
+static CACHED_OAUTH_CLIENTS: Mutex<Option<CachedOAuthClients>> = Mutex::new(None);
+
+fn oauth_client_candidate_paths(
+    home: Option<PathBuf>,
+    local: Option<PathBuf>,
+    program_files: Option<PathBuf>,
+) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let local = PathBuf::from(local);
+    if let Some(home) = home {
+        paths.push(home.join(".gemini/bin/agy.exe"));
+    }
+    if let Some(local) = local {
         paths.push(local.join("Programs/Antigravity/resources/bin/language_server.exe"));
+        paths.push(local.join("Programs/Antigravity IDE/resources/bin/language_server.exe"));
         paths.push(local.join("agy/bin/agy.exe"));
     }
-    if let Some(program_files) = std::env::var_os("ProgramFiles") {
-        paths.push(
-            PathBuf::from(program_files).join("Antigravity/resources/bin/language_server.exe"),
-        );
+    if let Some(program_files) = program_files {
+        paths.push(program_files.join("Antigravity/resources/bin/language_server.exe"));
     }
-    for path in paths {
-        if let Ok(bytes) = fs::read(path) {
-            let clients = oauth_clients_from_binary(&bytes);
-            if !clients.is_empty() {
-                return clients;
-            }
+    paths
+}
+
+fn installed_oauth_clients() -> OAuthClients {
+    let home = crate::known_folders::home_dir()
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from));
+    let local = crate::known_folders::local_app_data_dir()
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from));
+    let program_files = std::env::var_os("ProgramFiles").map(PathBuf::from);
+    cached_oauth_clients(
+        &CACHED_OAUTH_CLIENTS,
+        &oauth_client_candidate_paths(home, local, program_files),
+    )
+}
+
+/// Returns the cached clients while their binary is unchanged; otherwise scans
+/// the candidates in order and caches the first binary that yields clients.
+fn cached_oauth_clients(
+    cache: &Mutex<Option<CachedOAuthClients>>,
+    candidates: &[PathBuf],
+) -> OAuthClients {
+    let Ok(mut cache) = cache.lock() else {
+        return Vec::new();
+    };
+    if let Some(cached) = cache.as_ref() {
+        if file_stamp(&cached.path).as_ref() == Some(&cached.stamp) {
+            return cached.clients.clone();
+        }
+    }
+    *cache = None;
+    for path in candidates {
+        let Some(stamp) = file_stamp(path) else {
+            continue;
+        };
+        let Ok(bytes) = fs::read(path) else {
+            continue;
+        };
+        let clients = oauth_clients_from_binary(&bytes);
+        if !clients.is_empty() {
+            *cache = Some(CachedOAuthClients {
+                path: path.clone(),
+                stamp,
+                clients: clients.clone(),
+            });
+            return clients;
         }
     }
     Vec::new()
 }
 
-fn oauth_clients_from_binary(bytes: &[u8]) -> Vec<(String, String)> {
+fn oauth_clients_from_binary(bytes: &[u8]) -> OAuthClients {
     const CLIENT_ID_SUFFIX: &str = ".apps.googleusercontent.com";
     const CLIENT_SECRET_PREFIX: &str = "GOCSPX-";
     let mut ids = Vec::new();
@@ -248,9 +320,13 @@ fn refresh_antigravity_token(refresh_token: &str) -> Result<String, PollError> {
 }
 
 fn refresh_from_clients(
-    clients: Vec<(String, String)>,
+    clients: OAuthClients,
     mut exchange: impl FnMut(&str, &str) -> Result<String, PollError>,
 ) -> Result<String, PollError> {
+    if clients.is_empty() {
+        diagnose::log("Antigravity OAuth refresh failed: no installed OAuth client found");
+        return Err(PollError::AuthRequired);
+    }
     for (client_id, client_secret) in clients {
         match exchange(&client_id, &client_secret) {
             // A rejected client pairing may not be the one that issued this token.
@@ -588,6 +664,13 @@ pub(super) fn antigravity_section_from_summary_bucket(
     })
 }
 
+/// Parses a saved response body as a poll would, for the provider contract test
+/// in `poller::tests`.
+#[cfg(test)]
+pub(super) fn usage_from_fixture(body: &str) -> Option<UsageData> {
+    antigravity_usage_from_summary(serde_json::from_str(body).ok()?)
+}
+
 pub(super) fn antigravity_usage_from_summary(
     response: AntigravityQuotaSummaryResponse,
 ) -> Option<UsageData> {
@@ -595,6 +678,9 @@ pub(super) fn antigravity_usage_from_summary(
     let mut external_usage = None;
     let mut has_named_pool = false;
     let mut other_groups = Vec::new();
+    // Only a stand-in: when Google folds Argon into the main pool, the sole Gemini group can
+    // mention Argon, and skipping it would leave the Gemini pool empty.
+    let mut argon_usage = None;
 
     // A summary that returns a group list (even an empty one) answered
     // authoritatively: no recognised window means "no limit data", not a
@@ -608,6 +694,9 @@ pub(super) fn antigravity_usage_from_summary(
             // Its presence also rules out assigning an unrelated sole group
             // through the unnamed-pool fallback below.
             has_named_pool = true;
+            if argon_usage.is_none() && has_generic_gemini_buckets(&group) {
+                argon_usage = antigravity_usage_from_summary_group(group);
+            }
             continue;
         }
         let is_gemini = is_antigravity_gemini_summary_group(&group);
@@ -635,6 +724,10 @@ pub(super) fn antigravity_usage_from_summary(
         gemini_usage = other_groups.pop();
     }
 
+    if gemini_usage.is_none() {
+        gemini_usage = argon_usage;
+    }
+
     let mut usage = if let Some(mut gemini) = gemini_usage {
         if let Some(external) = external_usage {
             gemini.external_pool = Some(Box::new(external));
@@ -653,6 +746,18 @@ pub(super) fn antigravity_usage_from_summary(
     };
     usage.limits = limits;
     Some(usage)
+}
+
+// The merged pool's buckets are `gemini-5h` / `gemini-weekly`; a real Argon pool names Argon there.
+fn has_generic_gemini_buckets(group: &AntigravityQuotaSummaryGroup) -> bool {
+    group.buckets.as_ref().is_some_and(|buckets| {
+        buckets.iter().any(|bucket| {
+            bucket.bucket_id.as_deref().is_some_and(|id| {
+                let id = id.to_ascii_lowercase();
+                id.starts_with("gemini-") && !id.contains("argon")
+            })
+        })
+    })
 }
 
 pub(super) fn is_antigravity_separate_gemini_group(group: &AntigravityQuotaSummaryGroup) -> bool {
@@ -812,6 +917,75 @@ fn read_antigravity_credentials() -> Option<AntigravityTokenData> {
 mod auth_tests {
     use super::*;
     use std::cell::Cell;
+    use std::time::UNIX_EPOCH;
+
+    // Built at runtime so no literal looks like a real OAuth client to secret scanners.
+    fn fake_client_id() -> String {
+        format!(
+            "{}-{}.apps.googleusercontent.com",
+            "1".repeat(12),
+            "c".repeat(32)
+        )
+    }
+
+    fn fake_client_secret(fill: char) -> String {
+        format!("GOCSPX-{}", fill.to_string().repeat(28))
+    }
+
+    fn scratch_directory(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!(
+            "antigravity-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&directory).unwrap();
+        directory
+    }
+
+    fn fake_binary(client_secret: &str, padding: usize) -> Vec<u8> {
+        let mut bytes = vec![0u8; padding];
+        let client_id = fake_client_id();
+        bytes.extend_from_slice(format!("\0{client_id}\0{client_secret}\0").as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn oauth_clients_are_cached_until_the_binary_changes() {
+        let directory = scratch_directory("oauth-cache");
+        let missing = directory.join("missing.exe");
+        let binary = directory.join("language_server.exe");
+        let cache = Mutex::new(None);
+        let candidates = [missing, binary.clone()];
+
+        assert!(cached_oauth_clients(&cache, &candidates).is_empty());
+        assert!(
+            cache.lock().unwrap().is_none(),
+            "no clients must not be cached"
+        );
+
+        fs::write(&binary, fake_binary(&fake_client_secret('a'), 16)).unwrap();
+        let old = vec![(fake_client_id(), fake_client_secret('a'))];
+        assert_eq!(cached_oauth_clients(&cache, &candidates), old);
+
+        // The cached clients are returned without reading the binary again.
+        cache.lock().unwrap().as_mut().unwrap().clients = vec![("cached".into(), "c".into())];
+        assert_eq!(cached_oauth_clients(&cache, &candidates)[0].0, "cached");
+
+        // An updated Antigravity install is rescanned.
+        fs::write(&binary, fake_binary(&fake_client_secret('b'), 64)).unwrap();
+        let new = vec![(fake_client_id(), fake_client_secret('b'))];
+        assert_eq!(cached_oauth_clients(&cache, &candidates), new);
+
+        // A removed install drops the cache.
+        fs::remove_file(&binary).unwrap();
+        assert!(cached_oauth_clients(&cache, &candidates).is_empty());
+        assert!(cache.lock().unwrap().is_none());
+
+        fs::remove_dir_all(&directory).unwrap();
+    }
 
     fn credentials(expiry: Option<&str>) -> AntigravityTokenData {
         AntigravityTokenData {
@@ -1002,6 +1176,20 @@ mod auth_tests {
         bytes.extend_from_slice(b"GOCSPX-");
         bytes.resize(bytes.len() + 28, b'1');
         assert_eq!(oauth_clients_from_binary(&bytes).len(), 1);
+    }
+
+    #[test]
+    fn oauth_client_candidate_paths_include_user_gemini_agy_binary() {
+        let paths = oauth_client_candidate_paths(
+            Some(PathBuf::from(r"C:\Users\dev")),
+            Some(PathBuf::from(r"C:\Users\dev\AppData\Local")),
+            Some(PathBuf::from(r"C:\Program Files")),
+        );
+        assert!(paths.contains(&PathBuf::from(r"C:\Users\dev").join(".gemini/bin/agy.exe")));
+        assert!(paths.contains(
+            &PathBuf::from(r"C:\Users\dev\AppData\Local")
+                .join("Programs/Antigravity IDE/resources/bin/language_server.exe")
+        ));
     }
 
     #[test]

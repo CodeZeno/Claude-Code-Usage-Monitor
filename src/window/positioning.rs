@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use super::*;
 
 pub(super) fn position_at_taskbar() {
@@ -91,6 +93,8 @@ pub(super) fn position_at_taskbar() {
     if embedded {
         // Child window: coordinates relative to parent (taskbar)
         let mut point = [POINT { x, y }];
+        // SAFETY: the slice is a live local array whose length the wrapper passes as the
+        // point count; Windows validates the taskbar handle.
         unsafe { MapWindowPoints(None, Some(taskbar_hwnd), &mut point) };
         x = point[0].x;
         y = point[0].y;
@@ -140,6 +144,8 @@ pub(super) fn legacy_taskbar_rect(
 }
 
 pub(super) fn ensure_layered_window(hwnd: HWND) {
+    // SAFETY: Get/SetWindowLongW only read and write the integer GWL_EXSTYLE slot, and
+    // Windows validates the handle (a stale one reads 0 and the set fails).
     unsafe {
         let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
         if ex_style & WS_EX_LAYERED.0 as i32 == 0 {
@@ -169,6 +175,10 @@ pub(super) fn render_custom_window(
 
     let width = rendered.width as i32;
     let height = rendered.height as i32;
+    // SAFETY: the DCs and bitmap are created here and released on every path; `info`
+    // and the POINT/SIZE/BLENDFUNCTION are live locals. The pixel slice covers
+    // `width * height` u32s, the size of the 32bpp DIB CreateDIBSection allocated at
+    // `bits` (checked non-null), and is last used before the bitmap is deleted.
     unsafe {
         // Keep the DWM surface alive across frames. Desktop rendering uses a
         // separate DirectComposition window, so no layered-style reset is
@@ -200,7 +210,10 @@ pub(super) fn render_custom_window(
             return;
         }
         let old = SelectObject(memory_dc, bitmap.into());
-        let window_pixels = std::slice::from_raw_parts_mut(bits as *mut u32, rendered.pixels.len());
+        let window_pixels = std::slice::from_raw_parts_mut(
+            bits as *mut u32,
+            rendered.width as usize * rendered.height as usize,
+        );
         for (target, source) in window_pixels.iter_mut().zip(&rendered.pixels) {
             // Windows normally lets mouse input pass through zero-alpha pixels in
             // layered windows. A nearly transparent pixel keeps the full surface
@@ -245,6 +258,32 @@ pub(super) fn render_custom_window(
     }
 }
 
+/// True when a hosted child is already the top sibling at exactly this
+/// rectangle (origin in `parent` client coordinates).
+pub(super) unsafe fn hosted_child_is_placed(
+    hwnd: HWND,
+    parent: HWND,
+    origin: POINT,
+    width: i32,
+    height: i32,
+) -> bool {
+    if GetTopWindow(Some(parent)).ok() != Some(hwnd) {
+        return false;
+    }
+    let Some(rect) = native_interop::get_window_rect_safe(hwnd) else {
+        return false;
+    };
+    let mut current = [POINT {
+        x: rect.left,
+        y: rect.top,
+    }];
+    MapWindowPoints(None, Some(parent), &mut current);
+    current[0].x == origin.x
+        && current[0].y == origin.y
+        && rect.right - rect.left == width
+        && rect.bottom - rect.top == height
+}
+
 pub(super) fn position_custom_theme(hwnd: HWND, theme: &ThemeDocument, scale: f64) -> bool {
     position_custom_theme_internal(hwnd, theme, scale)
 }
@@ -274,6 +313,7 @@ pub(super) fn position_custom_theme_internal(
                 == Some(hwnd)
     });
     if !is_primary_surface && display_index >= displays.len() {
+        // SAFETY: ShowWindow takes no pointers, and Windows validates the handle.
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
@@ -284,6 +324,7 @@ pub(super) fn position_custom_theme_internal(
         .copied()
         .or_else(|| displays.first().copied());
     let Some(display) = selected_display else {
+        // SAFETY: ShowWindow takes no pointers, and Windows validates the handle.
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
@@ -292,9 +333,7 @@ pub(super) fn position_custom_theme_internal(
     let taskbar = native_interop::taskbar_for_monitor(&taskbars, &displays, display.handle);
     let width = scaled_theme_dimension(theme.canvas.width.max(1), scale);
     let height = scaled_theme_dimension(theme.canvas.height.max(1), scale);
-    let tray = taskbar
-        .and_then(|tb| native_interop::find_child_window(tb.hwnd, "TrayNotifyWnd"))
-        .and_then(native_interop::get_window_rect_safe);
+    let tray = taskbar.and_then(|tb| taskbar_tray_rect(&theme.placement, tb.hwnd, tb.rect));
     let rect = surface_screen_rect(
         &theme.placement,
         width,
@@ -309,6 +348,8 @@ pub(super) fn position_custom_theme_internal(
         .placement
         .nest
         .resolve(theme.placement.reference.region);
+    // SAFETY: the window calls take handles Windows validates; MapWindowPoints gets a
+    // live local one-element array, and hosted_child_is_placed only needs the same.
     unsafe {
         match nest {
             SurfaceNest::Taskbar => {
@@ -320,15 +361,19 @@ pub(super) fn position_custom_theme_internal(
                 ensure_tray_event_hook_for_taskbar(hwnd, taskbar.hwnd);
                 let mut point = [POINT { x, y }];
                 MapWindowPoints(None, Some(taskbar.hwnd), &mut point);
-                let _ = SetWindowPos(
-                    hwnd,
-                    Some(HWND_TOP),
-                    point[0].x,
-                    point[0].y,
-                    width,
-                    height,
-                    SWP_NOACTIVATE,
-                );
+                // Routine renders land on the same rectangle; only touch the
+                // window when its place or z-order actually has to change.
+                if !hosted_child_is_placed(hwnd, taskbar.hwnd, point[0], width, height) {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOP),
+                        point[0].x,
+                        point[0].y,
+                        width,
+                        height,
+                        SWP_NOACTIVATE,
+                    );
+                }
             }
             SurfaceNest::Desktop => {
                 if let Some(desktop) = native_interop::find_desktop_host() {
@@ -394,6 +439,8 @@ pub(super) fn sync_theme_window_visibility() {
         )
     };
     let display_count = native_interop::find_monitors().len();
+    // SAFETY: IsWindow, IsWindowVisible, SetWindowPos and ShowWindow take no pointers,
+    // and Windows validates each surface handle (stale ones are skipped or fail).
     unsafe {
         for (surface_index, surface) in theme.surfaces.iter().enumerate() {
             let nest = surface
@@ -448,6 +495,9 @@ pub(super) fn sync_theme_window_visibility() {
 }
 
 pub(super) fn foreground_is_fullscreen_on_display(display_index: usize) -> bool {
+    // SAFETY: the foreground handle is only passed to calls that validate it; the
+    // DwmGetWindowAttribute buffer is a live local RECT with its exact size, and
+    // GetWindowRect writes to the same local.
     unsafe {
         let foreground = GetForegroundWindow();
         if foreground.is_invalid()
@@ -626,18 +676,21 @@ pub(super) fn is_tray_event_source(
     }
     // Never treat our own surface windows as tray events (prevents feedback loops)
     for &our in our_hwnds {
+        // SAFETY: IsChild takes no pointers and returns false for stale handles.
         if our == hwnd || unsafe { IsChild(our, hwnd).as_bool() } {
             return false;
         }
     }
     // Check if hwnd is TrayNotifyWnd or any descendant (e.g. ToolbarWindow32, SIBTrayButton, SysPager)
     if let Some(tray) = tray_hwnd {
+        // SAFETY: IsChild takes no pointers and returns false for stale handles.
         if tray == hwnd || unsafe { IsChild(tray, hwnd).as_bool() } {
             return true;
         }
     }
     // Check if hwnd is the taskbar or a child window (e.g. overflow chevron buttons placed directly on Shell_TrayWnd)
     if let Some(taskbar) = taskbar_hwnd {
+        // SAFETY: IsChild takes no pointers and returns false for stale handles.
         if taskbar == hwnd || unsafe { IsChild(taskbar, hwnd).as_bool() } {
             return true;
         }
@@ -688,6 +741,8 @@ pub(super) fn schedule_tray_reposition(hwnd: HWND) {
     // events. Resetting a short trailing timer ensures we wait for the final settled
     // geometry before updating the position, avoiding transient jumps and jitter.
     const TRAY_REPOSITION_TRAILING_DELAY_MS: u32 = 80;
+    // SAFETY: SetTimer takes no pointers here (no callback), and Windows validates
+    // the controller handle.
     unsafe {
         let _ = set_controller_timer(
             Some(hwnd),
@@ -795,9 +850,29 @@ pub(super) fn override_primary_placement(
     theme: &mut ThemeDocument,
     placement: theme_engine::Placement,
 ) {
+    let previous_display = theme
+        .surfaces
+        .first()
+        .map_or(theme.placement.reference.display, |surface| {
+            surface.placement.reference.display
+        });
+    let target_display = placement.reference.display;
     theme.placement = placement.clone();
     if let Some(surface) = theme.surfaces.first_mut() {
         surface.placement = placement;
+    }
+    if target_display != previous_display {
+        for surface in theme.surfaces.iter_mut().skip(1) {
+            if surface
+                .placement
+                .nest
+                .resolve(surface.placement.reference.region)
+                == SurfaceNest::Floating
+                && surface.placement.reference.display == previous_display
+            {
+                surface.placement.reference.display = target_display;
+            }
+        }
     }
 }
 
@@ -916,6 +991,39 @@ pub(super) fn system_tray_reference(taskbar: RECT, tray: Option<RECT>) -> RECT {
     })
 }
 
+/// Drag-docked placements stay clear of the notification area; authored
+/// placements keep their exact position.
+fn clamps_to_tray(placement: &theme_engine::Placement) -> bool {
+    placement.clamp_taskbar_drag
+        && placement.reference.region == ReferenceRegion::Taskbar
+        && placement.nest == SurfaceNest::Taskbar
+}
+
+/// The notification area a placement is positioned against. A secondary
+/// taskbar has no TrayNotifyWnd, so the clock a drag-docked widget must stay
+/// clear of is known only from the measured occupancy. Tray-referenced
+/// placements still anchor to the end of such a bar.
+pub(super) fn placement_tray_rect(
+    placement: &theme_engine::Placement,
+    tray_window: Option<RECT>,
+    measured_tray: impl FnOnce() -> Option<RECT>,
+) -> Option<RECT> {
+    tray_window.or_else(|| clamps_to_tray(placement).then(measured_tray).flatten())
+}
+
+pub(super) fn taskbar_tray_rect(
+    placement: &theme_engine::Placement,
+    taskbar: HWND,
+    taskbar_rect: RECT,
+) -> Option<RECT> {
+    placement_tray_rect(
+        placement,
+        native_interop::find_child_window(taskbar, "TrayNotifyWnd")
+            .and_then(native_interop::get_window_rect_safe),
+        || taskbar_collision::measured_tray(taskbar, taskbar_rect),
+    )
+}
+
 pub(super) fn surface_screen_rect(
     placement: &theme_engine::Placement,
     width: i32,
@@ -948,10 +1056,7 @@ pub(super) fn surface_screen_rect(
         vertical_anchor_factor(placement.surface_vertical.unwrap_or(placement.vertical)),
         (placement.offset_y as f64 * scale).round() as i32,
     );
-    let (x, y) = if placement.clamp_taskbar_drag
-        && placement.reference.region == ReferenceRegion::Taskbar
-        && placement.nest == SurfaceNest::Taskbar
-    {
+    let (x, y) = if clamps_to_tray(placement) {
         if let Some(tb) = taskbar {
             if native_interop::is_taskbar_horizontal(tb) {
                 let max_x = tray

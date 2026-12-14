@@ -97,42 +97,6 @@ impl StudioApp {
                             );
                         });
                     }
-                    if descriptor.id == ProviderId::OpenCode
-                        && self.settings.provider_enabled(descriptor.id)
-                    {
-                        let long_window_key =
-                            |window: app_settings::OpenCodeLongWindow| match window {
-                                app_settings::OpenCodeLongWindow::Weekly => "Weekly",
-                                app_settings::OpenCodeLongWindow::Monthly => "Monthly",
-                            };
-                        ui.horizontal(|ui| {
-                            ui.label(language.text("Long period"));
-                            let selected =
-                                language.text(long_window_key(self.settings.opencode_long_window));
-                            let mut picked = false;
-                            Dropdown::from_id_salt("opencode_long_window")
-                                .width(150.0)
-                                .selected_text(selected)
-                                .show_ui(ui, |ui| {
-                                    for window in [
-                                        app_settings::OpenCodeLongWindow::Weekly,
-                                        app_settings::OpenCodeLongWindow::Monthly,
-                                    ] {
-                                        picked |= dropdown_selectable_value(
-                                            ui,
-                                            &mut self.settings.opencode_long_window,
-                                            window,
-                                            language.text(long_window_key(window)),
-                                        )
-                                        .changed();
-                                    }
-                                });
-                            if picked {
-                                changed = true;
-                                self.request_refresh();
-                            }
-                        });
-                    }
                 }
             });
             section(ui, language.text("Display"), |ui| {
@@ -187,6 +151,18 @@ impl StudioApp {
                 );
             });
             section(ui, language.text("Appearance"), |ui| {
+                setting_row(
+                    ui,
+                    language.text("Use Windows default font"),
+                    language.text("Turn off to use Segoe UI for widget text"),
+                    |ui| {
+                        changed |= Toggle::new(&mut self.settings.use_windows_default_font)
+                            .labels(language.text("Enabled"), language.text("Disabled"))
+                            .show(ui)
+                            .changed();
+                    },
+                );
+                setting_separator(ui);
                 setting_row(
                     ui,
                     language.text("Active theme"),
@@ -271,6 +247,8 @@ fn account_settings(
                 });
         });
         let mut remove = None;
+        // The last account stays: without one, the provider polls nothing.
+        let removable = accounts.profiles.len() > 1;
         for (index, profile) in accounts.profiles.iter_mut().enumerate() {
             ui.push_id(profile.id.clone(), |ui| {
                 ui.separator();
@@ -279,7 +257,7 @@ fn account_settings(
                     let name = ui.add(crate::ui::components::text_field::singleline(&mut profile.name)
                         .desired_width(220.0).hint_text(language.text("Account name")));
                     changed |= name.lost_focus();
-                    if ui.button(language.text("Remove")).clicked() { remove = Some(index); }
+                    if ui.add_enabled(removable, egui::Button::new(language.text("Remove"))).clicked() { remove = Some(index); }
                 });
                 ui.label(language.text("Config directory"));
                 let directory = ui.add(crate::ui::components::text_field::singleline(&mut profile.config_dir)

@@ -1,4 +1,14 @@
+#![allow(unsafe_code, reason = "test fixtures call Win32 APIs")]
+
 use super::*;
+
+#[test]
+fn font_setting_reaches_preview_runtime() {
+    let mut app = app_with_surfaces(vec![root("main")]);
+    assert!(app.theme_runtime().use_windows_default_font);
+    app.settings.use_windows_default_font = false;
+    assert!(!app.theme_runtime().use_windows_default_font);
+}
 use crate::ui::components::helper::{
     show_helper, Caret, HelperInsertion, HelperState, HelperStatus, HelperView, InsertMode,
 };
@@ -182,6 +192,32 @@ fn configured_fonts_render_fallback_text_and_lucide_icons() {
 }
 
 #[test]
+fn navigation_menu_fits_every_translated_page_title() {
+    use super::studio_core::{nav_menu_width, NAV_PAGES};
+    for language in LanguageId::ALL {
+        let context = egui::Context::default();
+        configure_style(&context, language);
+        run_test_ui(&context, egui::RawInput::default(), |ui| {
+            let titles = NAV_PAGES.map(|(_, title)| language.text(title));
+            let width = nav_menu_width(ui, titles.into_iter());
+            for title in titles {
+                let needed = crate::ui::components::navigation::item_width(ui, title) + 16.0;
+                assert!(
+                    needed <= width,
+                    "{title:?} needs {needed} of {width} in {}",
+                    language.code()
+                );
+            }
+            match language.code() {
+                "en" => assert_eq!(width, DEFAULT_MENU_WIDTH),
+                "pl" | "ru" => assert!(width > DEFAULT_MENU_WIDTH, "{}", language.code()),
+                _ => {}
+            }
+        });
+    }
+}
+
+#[test]
 fn colorref_conversion_uses_windows_bgr_byte_order() {
     assert_eq!(
         colorref_to_egui(0x0033_2211),
@@ -311,7 +347,7 @@ fn context_menu_preview_submenu_opens_on_hover() {
             },
         );
     });
-    let unrelated_popup_id = egui::Id::new("unrelated-dropdown-popup");
+    let unrelated_popup_id = egui::Id::unique("unrelated-dropdown-popup");
     egui::Popup::open_id(&context, unrelated_popup_id);
     collapse_context_menu_preview_on_outside_click(
         &context,
@@ -512,9 +548,13 @@ mod monitor_reconnection {
                 wparam: WPARAM,
                 lparam: LPARAM,
             ) -> LRESULT {
+                // SAFETY: forwards the unmodified arguments Windows passed to this procedure.
                 unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
             }
             let class = native_interop::wide_str("ClaudeCodeUsageMonitor");
+            // SAFETY: `class` is NUL-terminated and outlives both calls (RegisterClassW copies
+            // the name), `procedure` has the WNDPROC signature, and `module` is this module.
+            // The message-only window is owned by the returned value, which destroys it.
             unsafe {
                 let module = GetModuleHandleW(PCWSTR::null()).unwrap();
                 REGISTERED.call_once(|| {
@@ -552,6 +592,8 @@ mod monitor_reconnection {
 
         fn assert_message(&self, message: u32) {
             let mut received = MSG::default();
+            // SAFETY: `received` is a live local, and `self.0` is a window this test thread
+            // created and still owns.
             assert!(unsafe {
                 PeekMessageW(&mut received, Some(self.0), message, message, PM_REMOVE).as_bool()
             });
@@ -562,6 +604,8 @@ mod monitor_reconnection {
 
     impl Drop for MonitorWindow {
         fn drop(&mut self) {
+            // SAFETY: the window was created on this test thread and is destroyed only here,
+            // once.
             unsafe { DestroyWindow(self.0).unwrap() };
         }
     }
@@ -655,6 +699,8 @@ mod monitor_reconnection {
         );
 
         let unrelated_class = native_interop::wide_str("STATIC");
+        // SAFETY: `unrelated_class` names the built-in STATIC class, is NUL-terminated and
+        // outlives the call; the window is owned and destroyed by the MonitorWindow wrapper.
         let unrelated = MonitorWindow(unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
@@ -875,6 +921,7 @@ fn preview_render_mailbox_keeps_only_the_latest_request() {
         usage: None,
         runtime: ThemeRuntime::default(),
         scale: 1.0,
+        environment: None,
     };
     let mut mailbox = PreviewRenderMailbox::default();
     mailbox.replace(request(1));
@@ -899,6 +946,7 @@ fn preview_renderer_returns_results_from_its_worker_thread() {
         usage: None,
         runtime: ThemeRuntime::default(),
         scale: 1.0,
+        environment: None,
     });
 
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -1409,11 +1457,6 @@ fn searchable_dropdown_filter_is_case_insensitive_and_matches_partial_names() {
 }
 
 #[test]
-fn live_apply_starts_disabled() {
-    const { assert!(!DEFAULT_LIVE_APPLY) };
-}
-
-#[test]
 fn dirty_theme_defers_theme_switch_until_the_user_decides() {
     let mut app = app_with_surfaces(vec![root("alpha")]);
     let requested = PathBuf::from("another-theme.json");
@@ -1835,3 +1878,5 @@ fn scene_preview_stretches_the_entire_layer_background() {
         end
     );
 }
+
+mod ui_snapshots;

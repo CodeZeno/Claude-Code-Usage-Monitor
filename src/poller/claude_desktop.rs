@@ -10,6 +10,7 @@
 //!
 //! Everything here is read-only, runs as the signed-in user, and degrades to
 //! `None` whenever the layout is not what we expect.
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,7 @@ use crate::diagnose;
 /// `oauth:tokenCacheV2` and leaves the older `oauth:tokenCache` key in place,
 /// so both are tried and the first that yields a usable token wins.
 const TOKEN_CACHE_KEYS: &[&str] = &["oauth:tokenCacheV2", "oauth:tokenCache"];
+const VENDOR_PREFIX: &str = "anthropicpbc.";
 const DPAPI_KEY_PREFIX: &[u8] = b"DPAPI";
 const OS_CRYPT_PREFIX: &[u8] = b"v10";
 const GCM_NONCE_LEN: usize = 12;
@@ -75,6 +77,11 @@ fn publisher_directories_in(root: &Path, prefix: &str) -> Vec<PathBuf> {
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter(|entry| {
             entry.file_name().to_str().is_some_and(|name| {
+                // Newer builds name the folder `anthropicpbc.claude_<publisher>`.
+                let name = name
+                    .get(..VENDOR_PREFIX.len())
+                    .filter(|head| head.eq_ignore_ascii_case(VENDOR_PREFIX))
+                    .map_or(name, |_| &name[VENDOR_PREFIX.len()..]);
                 name.strip_prefix(prefix).is_some_and(|publisher| {
                     publisher.len() == 13
                         && publisher
@@ -229,7 +236,9 @@ fn entry_scopes(key: &str) -> Vec<&str> {
     first_scope.into_iter().chain(words).collect()
 }
 
-fn os_crypt_key(local_state_path: &Path) -> Option<Vec<u8>> {
+/// Also used for Cursor, which wraps its auth tokens with the same Electron
+/// `safeStorage` scheme.
+pub(super) fn os_crypt_key(local_state_path: &Path) -> Option<Vec<u8>> {
     let local_state = std::fs::read_to_string(local_state_path).ok()?;
     let json: serde_json::Value = serde_json::from_str(&local_state).ok()?;
     let encoded = json.get("os_crypt")?.get("encrypted_key")?.as_str()?;
@@ -238,7 +247,7 @@ fn os_crypt_key(local_state_path: &Path) -> Option<Vec<u8>> {
     dpapi_unprotect(wrapped)
 }
 
-fn decrypt_os_crypt_value(value: &str, key: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn decrypt_os_crypt_value(value: &str, key: &[u8]) -> Option<Vec<u8>> {
     let blob = base64_decode(value)?;
     let body = blob.strip_prefix(OS_CRYPT_PREFIX)?;
     if body.len() < GCM_NONCE_LEN + GCM_TAG_LEN {
@@ -388,6 +397,8 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
         pb_data: std::ptr::null_mut(),
     };
 
+    // SAFETY: `input` borrows `data`, which outlives the call and is only read; `output` is a
+    // live local that receives a LocalAlloc buffer. The other optional arguments may be null.
     let ok = unsafe {
         CryptUnprotectData(
             &input,
@@ -405,6 +416,8 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
 
+    // SAFETY: CryptUnprotectData succeeded, so `output` describes one LocalAlloc buffer of
+    // `cb_data` bytes; it is copied before being freed exactly once with LocalFree.
     Some(unsafe {
         let key = std::slice::from_raw_parts(output.pb_data, output.cb_data as usize).to_vec();
         LocalFree(output.pb_data as *mut c_void);
@@ -415,6 +428,8 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
 fn aes_gcm_decrypt(key: &[u8], nonce: &[u8], ciphertext: &[u8], tag: &[u8]) -> Option<Vec<u8>> {
     let algorithm_id = wide("AES");
     let mut algorithm: *mut c_void = std::ptr::null_mut();
+    // SAFETY: `algorithm` is a live local out-pointer and `algorithm_id` is NUL-terminated and
+    // outlives the call; a null implementation selects the default provider.
     if unsafe {
         BCryptOpenAlgorithmProvider(&mut algorithm, algorithm_id.as_ptr(), std::ptr::null(), 0)
     } != 0
@@ -427,6 +442,8 @@ fn aes_gcm_decrypt(key: &[u8], nonce: &[u8], ciphertext: &[u8], tag: &[u8]) -> O
         decrypt_with_key(key_handle, nonce, ciphertext, tag)
     });
 
+    // SAFETY: `algorithm` was opened above, every key derived from it was destroyed inside
+    // `with_gcm_key`, and it is closed exactly once here.
     unsafe { BCryptCloseAlgorithmProvider(algorithm, 0) };
     plaintext
 }
@@ -438,6 +455,8 @@ fn with_gcm_key(
 ) -> Option<Vec<u8>> {
     let chaining_property = wide("ChainingMode");
     let chaining_gcm = wide("ChainingModeGCM");
+    // SAFETY: `algorithm` is an open provider handle from the caller. Both wide strings are
+    // NUL-terminated locals, and the input length is the byte size of `chaining_gcm`.
     if unsafe {
         BCryptSetProperty(
             algorithm,
@@ -455,6 +474,8 @@ fn with_gcm_key(
     let object_length_property = wide("ObjectLength");
     let mut object_length = 0u32;
     let mut written = 0u32;
+    // SAFETY: `algorithm` is open; the output pointer and length describe the local `u32`
+    // `object_length`, and `written` is a live local.
     if unsafe {
         BCryptGetProperty(
             algorithm,
@@ -472,6 +493,8 @@ fn with_gcm_key(
     // The key object buffer must outlive the key handle it backs.
     let mut key_object = vec![0u8; object_length as usize];
     let mut key_handle: *mut c_void = std::ptr::null_mut();
+    // SAFETY: `algorithm` is open; `key_object` has exactly `object_length` bytes and is kept
+    // alive until after BCryptDestroyKey; `key` and `key_handle` are live for the call.
     if unsafe {
         BCryptGenerateSymmetricKey(
             algorithm,
@@ -489,6 +512,8 @@ fn with_gcm_key(
     }
 
     let plaintext = decrypt(key_handle);
+    // SAFETY: `key_handle` was created above, is no longer used by `decrypt`, and is
+    // destroyed exactly once, before its backing `key_object` is dropped.
     unsafe { BCryptDestroyKey(key_handle) };
     drop(key_object);
     plaintext
@@ -520,6 +545,9 @@ fn decrypt_with_key(
 
     let mut plaintext = vec![0u8; ciphertext.len()];
     let mut written = 0u32;
+    // SAFETY: `key_handle` is a live AES-GCM key. Input and output pointers and lengths come
+    // from live slices of equal size; `mode_info` has `cb_size` set and points at the
+    // local `nonce` and `tag` buffers, which outlive the call. GCM takes no IV here.
     let status = unsafe {
         BCryptDecrypt(
             key_handle,
@@ -618,6 +646,35 @@ mod tests {
         // Local State must be read alongside each discovered config.
         let config = expected[0].join("config.json");
         assert_eq!(local_state_path(&config), expected[0].join("Local State"));
+    }
+
+    #[test]
+    fn discovers_vendor_prefixed_data_folders() {
+        let temporary = tempfile::tempdir().unwrap();
+        let local = temporary.path().join("Local");
+        let migrated = local.join("Claude-Data");
+        for name in [
+            "anthropicpbc.claude_fnn82j28hfe8t",
+            "AnthropicPBC.claude_aaaaaaaaaaaaa",
+            "claude_pzs8sxrjxfjjc",
+            "anthropicpbc.claude_short",
+            "anthropicpbc.other_fnn82j28hfe8t",
+            "vendor.claude_fnn82j28hfe8t",
+        ] {
+            std::fs::create_dir_all(migrated.join(name)).unwrap();
+        }
+        let packages = local.join("Packages");
+        std::fs::create_dir_all(packages.join("AnthropicPBC.Claude_fnn82j28hfe8t")).unwrap();
+        let store = |name: &str| packages.join(name).join("LocalCache/Roaming/Claude");
+        assert_eq!(
+            data_directories_in(None, Some(&local)),
+            vec![
+                migrated.join("claude_pzs8sxrjxfjjc"),
+                migrated.join("AnthropicPBC.claude_aaaaaaaaaaaaa"),
+                migrated.join("anthropicpbc.claude_fnn82j28hfe8t"),
+                store("AnthropicPBC.Claude_fnn82j28hfe8t"),
+            ]
+        );
     }
 
     #[test]

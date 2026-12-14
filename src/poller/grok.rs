@@ -9,7 +9,9 @@ use serde::Deserialize;
 
 use super::{build_agent, parse_iso8601, PollError};
 use crate::diagnose;
-use crate::models::{limit_slug, CreditsSection, UsageData, UsageLimit, UsageSection};
+use crate::models::{
+    limit_slug, CreditBalance, CreditsSection, UsageData, UsageLimit, UsageSection,
+};
 
 /// Grok Build reads its own `/usage` panel from the CLI chat proxy. The
 /// monitor asks the same endpoint with the session the CLI already stored.
@@ -122,7 +124,7 @@ struct GrokBillingPeriod {
     end: Option<serde_json::Value>,
 }
 
-pub(super) fn poll_grok() -> Result<UsageData, PollError> {
+pub(super) fn poll_grok(previous: Option<&UsageData>) -> Result<UsageData, PollError> {
     let path = grok_auth_path().ok_or(PollError::NoCredentials)?;
     let session = match read_grok_session(&path) {
         Some(session) => session,
@@ -134,7 +136,7 @@ pub(super) fn poll_grok() -> Result<UsageData, PollError> {
         }
     };
 
-    match fetch_grok_usage(&session) {
+    match fetch_grok_usage(&session, previous) {
         Err(PollError::AuthRequired) => {
             // The CLI owns this file and refreshes it silently whenever it
             // needs a token, so let it do the work rather than racing its
@@ -149,7 +151,7 @@ pub(super) fn poll_grok() -> Result<UsageData, PollError> {
             if refreshed.access_token == session.access_token {
                 return Err(PollError::TokenExpired);
             }
-            fetch_grok_usage(&refreshed)
+            fetch_grok_usage(&refreshed, previous)
         }
         other => other,
     }
@@ -229,7 +231,10 @@ fn select_grok_session(content: &str) -> Option<GrokSession> {
         })
 }
 
-fn fetch_grok_usage(session: &GrokSession) -> Result<UsageData, PollError> {
+fn fetch_grok_usage(
+    session: &GrokSession,
+    previous: Option<&UsageData>,
+) -> Result<UsageData, PollError> {
     let mut request = build_agent()?
         .get(GROK_BILLING_URL)
         .header("Authorization", &format!("Bearer {}", session.access_token))
@@ -265,13 +270,29 @@ fn fetch_grok_usage(session: &GrokSession) -> Result<UsageData, PollError> {
     if let Some(tier) = response.subscription_tier.as_deref() {
         diagnose::log(format!("Grok subscription tier: {tier}"));
     }
-    grok_usage_from_billing(response).ok_or_else(|| {
+    usage_for_account(response, &session.user_id, previous).ok_or_else(|| {
         diagnose::log("Grok billing response missing credit usage");
         PollError::UnexpectedResponse
     })
 }
 
+/// Parses a saved response body as a poll would, for the provider contract test
+/// in `poller::tests`.
+#[cfg(test)]
+pub(super) fn usage_from_fixture(body: &str) -> Option<UsageData> {
+    grok_usage_from_billing(serde_json::from_str(body).ok()?)
+}
+
+#[cfg(test)]
 fn grok_usage_from_billing(response: GrokBillingResponse) -> Option<UsageData> {
+    usage_for_account(response, "", None)
+}
+
+fn usage_for_account(
+    response: GrokBillingResponse,
+    user_id: &str,
+    previous: Option<&UsageData>,
+) -> Option<UsageData> {
     let config = response.config?;
     let period = config.current_period.as_ref();
     let resets_at = period.and_then(|period| period_end(period.end.as_ref()));
@@ -290,13 +311,40 @@ fn grok_usage_from_billing(response: GrokBillingResponse) -> Option<UsageData> {
         percentage: percentage.clamp(0.0, 100.0),
         resets_at,
     };
+    // Without a stable account identity, comparing two balances could report
+    // a switch to a different user's account as spending.
+    let grok_prepaid = config
+        .prepaid_balance
+        .filter(|_| {
+            config.on_demand_cap.is_none()
+                && response.on_demand_enabled != Some(false)
+                && !user_id.is_empty()
+        })
+        .map(GrokCents::units)
+        .filter(|balance| *balance >= 0.0)
+        .map(|balance| {
+            Box::new(CreditBalance::observe(
+                previous.and_then(|data| data.grok_prepaid.as_deref()),
+                Some(&crate::accounts::fingerprint(user_id)),
+                balance,
+            ))
+        });
+    let credits = grok_credits(&config, response.on_demand_enabled).or_else(|| {
+        let state = grok_prepaid.as_ref()?;
+        (window.percentage >= 100.0 && state.balance < state.baseline).then(|| CreditsSection {
+            percentage: (state.baseline - state.balance) / state.baseline * 100.0,
+            remaining: state.balance,
+            total: state.baseline,
+        })
+    });
     Some(UsageData {
         limits: grok_limits(&config.product_usage, resets_at),
         session: UsageSection::default(),
         weekly: window.clone(),
         weekly_label: monthly_period.then(|| "30d".to_string()),
         monthly: monthly_period.then_some(window),
-        credits: grok_credits(&config, response.on_demand_enabled),
+        credits,
+        grok_prepaid,
         stale: false,
         ..Default::default()
     })
@@ -818,6 +866,47 @@ mod tests {
         assert_eq!(
             data.weekly.resets_at,
             Some(UNIX_EPOCH + Duration::from_secs(1_790_000_000))
+        );
+    }
+
+    #[test]
+    fn prepaid_balance_tracks_spending_and_top_ups_for_one_account() {
+        let poll = |id: &str, percent: u8, cents: u32, previous: Option<&UsageData>| {
+            let response = serde_json::from_value(serde_json::json!({
+                "config": {
+                    "isUnifiedBillingUser": true,
+                    "creditUsagePercent": percent,
+                    "prepaidBalance": {"val": cents}
+                }
+            }))
+            .unwrap();
+            usage_for_account(response, id, previous).unwrap()
+        };
+        let first = poll("user_a", 95, 10000, None);
+        assert!(first.credits.is_none());
+        let cached = serde_json::to_string(&first).unwrap();
+        assert!(!cached.contains("user_a"));
+        let restored = serde_json::from_str(&cached).unwrap();
+        let spent = poll("user_a", 100, 7500, Some(&restored));
+        let credits = spent.credits.as_ref().unwrap();
+        assert_eq!(
+            (credits.total, credits.remaining, credits.percentage),
+            (100.0, 75.0, 25.0)
+        );
+        assert_eq!(
+            poll("user_a", 100, 7500, Some(&spent)).credits,
+            spent.credits
+        );
+        assert!(poll("user_b", 100, 5000, Some(&spent)).credits.is_none());
+        assert!(poll("", 100, 5000, Some(&spent)).credits.is_none());
+        let topped_up = poll("user_a", 40, 9000, Some(&spent));
+        assert!(topped_up.credits.is_none());
+        let hidden = poll("user_a", 80, 8000, Some(&topped_up));
+        assert!(hidden.credits.is_none());
+        let empty = poll("user_a", 100, 0, Some(&hidden)).credits.unwrap();
+        assert_eq!(
+            (empty.total, empty.remaining, empty.percentage),
+            (90.0, 0.0, 100.0)
         );
     }
 

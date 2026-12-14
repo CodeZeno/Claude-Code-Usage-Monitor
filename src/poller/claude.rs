@@ -99,37 +99,57 @@ pub(super) fn poll_claude_code() -> Result<UsageData, PollError> {
 /// The one exception is a profile sitting on the default CLI path. That path
 /// is where the desktop app's Claude Code build would have logged in too, and
 /// the desktop app can leave `.credentials.json` present but tokenless once it
-/// takes the login over. Treating "no token there" as the end of the search
+/// takes the login over. Treating "no usable token there" as the end of the search
 /// hides a perfectly good desktop token, so the default path — and only the
 /// default path — falls through to the desktop app. A custom export stays
 /// pinned, so a multi-account setup can never borrow another account's token.
 pub(super) fn poll_account(path: &Path) -> Result<UsageData, PollError> {
-    let mut credentials =
+    let credentials =
         match read_credentials_from_source(&CredentialSource::Windows(path.to_path_buf())) {
             Some(credentials) => credentials,
             None => desktop_credentials_for_default_path(path).ok_or(PollError::NoCredentials)?,
         };
 
-    // Refresh against whichever source actually produced the token.
-    let source = credentials.source.clone();
-    if is_token_expired(credentials.expires_at) {
-        cli_refresh_token(&source);
-        credentials = read_credentials_from_source(&source).ok_or(PollError::TokenExpired)?;
-        if is_token_expired(credentials.expires_at) {
-            return Err(PollError::TokenExpired);
-        }
-    }
+    let credentials = refresh_credentials(credentials)?;
     fetch_usage_with_fallback(&credentials.access_token)
+}
+
+/// A stale CLI token the CLI could not refresh does not end the search for the
+/// default profile: the desktop app keeps its own cache fresh while it runs.
+fn fresh_desktop_credentials_for_default_path(stale: &CredentialSource) -> Option<Credentials> {
+    let CredentialSource::Windows(path) = stale else {
+        return None;
+    };
+    let credentials = desktop_credentials_for_paths(
+        &desktop_fallback_paths(path),
+        true,
+        read_desktop_app_credentials,
+    )?;
+    diagnose::log("stale CLI token replaced by the Claude desktop app token cache");
+    Some(credentials)
 }
 
 /// The desktop app's token, but only for a profile that points at the default
 /// CLI credentials path.
 fn desktop_credentials_for_default_path(path: &Path) -> Option<Credentials> {
-    let credentials = desktop_fallback_paths(path)
-        .iter()
-        .find_map(|path| read_desktop_app_credentials(path))?;
+    let credentials = desktop_credentials_for_paths(
+        &desktop_fallback_paths(path),
+        false,
+        read_desktop_app_credentials,
+    )?;
     diagnose::log("default profile fell back to the Claude desktop app token cache");
     Some(credentials)
+}
+
+fn desktop_credentials_for_paths(
+    paths: &[PathBuf],
+    fresh_only: bool,
+    mut read: impl FnMut(&Path) -> Option<Credentials>,
+) -> Option<Credentials> {
+    paths
+        .iter()
+        .filter_map(|path| read(path))
+        .find(|credentials| !fresh_only || !is_token_expired(credentials.expires_at))
 }
 
 fn desktop_fallback_paths(path: &Path) -> Vec<PathBuf> {
@@ -177,14 +197,7 @@ pub(super) fn fetch_usage_with_fallback(token: &str) -> Result<UsageData, PollEr
         {
             if let Ok(fallback) = fetch_usage_via_messages(token) {
                 let mut merged = data;
-                merged.session.available |= fallback.session.available;
-                merged.weekly.available |= fallback.weekly.available;
-                if merged.session.resets_at.is_none() {
-                    merged.session.resets_at = fallback.session.resets_at;
-                }
-                if merged.weekly.resets_at.is_none() {
-                    merged.weekly.resets_at = fallback.weekly.resets_at;
-                }
+                fill_missing_reset_times(&mut merged, &fallback);
                 return Ok(merged);
             }
         }
@@ -197,6 +210,19 @@ pub(super) fn fetch_usage_with_fallback(token: &str) -> Result<UsageData, PollEr
         diagnose::log("usage endpoint and Messages API fallback both failed");
     }
     result
+}
+
+fn fill_missing_reset_times(data: &mut UsageData, fallback: &UsageData) {
+    // The usage endpoint is authoritative about which quotas exist. Header
+    // probes only supply timers for windows it actually reported.
+    for (section, fallback) in [
+        (&mut data.session, &fallback.session),
+        (&mut data.weekly, &fallback.weekly),
+    ] {
+        if section.available && section.resets_at.is_none() {
+            section.resets_at = fallback.resets_at;
+        }
+    }
 }
 
 pub(super) fn try_usage_endpoint(token: &str) -> Result<Option<UsageData>, PollError> {
@@ -242,6 +268,13 @@ fn parse_usage_body(body: &mut ureq::Body) -> Result<UsageData, PollError> {
         }
     };
     validated_usage_from_response(response)
+}
+
+/// Parses a saved response body as a poll would, for the provider contract test
+/// in `poller::tests`.
+#[cfg(test)]
+pub(super) fn usage_from_fixture(body: &str) -> Option<UsageData> {
+    validated_usage_from_response(serde_json::from_str(body).ok()?).ok()
 }
 
 fn validated_usage_from_response(response: UsageResponse) -> Result<UsageData, PollError> {
@@ -491,15 +524,30 @@ pub(super) fn credential_watch_snapshot(all_sources: bool) -> Vec<String> {
 }
 
 fn refresh_credentials(credentials: Credentials) -> Result<Credentials, PollError> {
+    refresh_credentials_with(
+        credentials,
+        cli_refresh_token,
+        read_credentials_from_source,
+        fresh_desktop_credentials_for_default_path,
+    )
+}
+
+fn refresh_credentials_with(
+    credentials: Credentials,
+    refresh: impl FnOnce(&CredentialSource),
+    read: impl FnOnce(&CredentialSource) -> Option<Credentials>,
+    fallback: impl FnOnce(&CredentialSource) -> Option<Credentials>,
+) -> Result<Credentials, PollError> {
     if !is_token_expired(credentials.expires_at) {
         return Ok(credentials);
     }
     let source = credentials.source;
-    cli_refresh_token(&source);
-    // An expired login is still a selected account. Do not replace it with
-    // another account found in Desktop or WSL when its refresh fails.
-    read_credentials_from_source(&source)
+    refresh(&source);
+    // Keep the selected source first. Only the default CLI path may borrow
+    // the desktop login; custom exports, desktop caches, and WSL stay pinned.
+    read(&source)
         .filter(|credentials| !is_token_expired(credentials.expires_at))
+        .or_else(|| fallback(&source))
         .ok_or(PollError::TokenExpired)
 }
 
@@ -990,6 +1038,132 @@ mod tests {
     }
 
     #[test]
+    fn expired_cli_uses_desktop_only_after_refresh_fails() {
+        let source = CredentialSource::Windows(PathBuf::from("fixture/.credentials.json"));
+        let desktop = CredentialSource::DesktopApp(PathBuf::from("fixture/config.json"));
+        for refreshed_expiry in [None, Some(0), Some(i64::MAX)] {
+            let credentials = refresh_credentials_with(
+                Credentials {
+                    access_token: "expired-cli".into(),
+                    expires_at: Some(0),
+                    source: source.clone(),
+                },
+                |selected| assert_eq!(selected, &source),
+                |selected| {
+                    assert_eq!(selected, &source);
+                    refreshed_expiry.map(|expires_at| Credentials {
+                        access_token: "refreshed-cli".into(),
+                        expires_at: Some(expires_at),
+                        source: source.clone(),
+                    })
+                },
+                |selected| {
+                    assert_eq!(selected, &source);
+                    assert_ne!(refreshed_expiry, Some(i64::MAX));
+                    Some(Credentials {
+                        access_token: "fresh-desktop".into(),
+                        expires_at: Some(i64::MAX),
+                        source: desktop.clone(),
+                    })
+                },
+            )
+            .unwrap();
+            if refreshed_expiry == Some(i64::MAX) {
+                assert_eq!(credentials.source, source);
+                assert_eq!(credentials.access_token, "refreshed-cli");
+            } else {
+                assert_eq!(credentials.source, desktop);
+                assert_eq!(credentials.access_token, "fresh-desktop");
+            }
+        }
+    }
+
+    #[test]
+    fn fresh_cli_does_not_refresh_or_try_another_login() {
+        let credentials = refresh_credentials_with(
+            Credentials {
+                access_token: "fresh-cli".into(),
+                expires_at: Some(i64::MAX),
+                source: CredentialSource::Windows(PathBuf::from("fixture/.credentials.json")),
+            },
+            |_| panic!("a fresh token needs no refresh"),
+            |_| panic!("a fresh token needs no reread"),
+            |_| panic!("a fresh token needs no fallback"),
+        )
+        .unwrap();
+        assert_eq!(credentials.access_token, "fresh-cli");
+    }
+
+    #[test]
+    fn failed_refresh_without_a_desktop_token_stays_expired() {
+        for reread_expiry in [None, Some(0)] {
+            let source = CredentialSource::Windows(PathBuf::from("fixture/.credentials.json"));
+            let outcome = refresh_credentials_with(
+                Credentials {
+                    access_token: "expired-cli".into(),
+                    expires_at: Some(0),
+                    source: source.clone(),
+                },
+                |_| {},
+                |_| {
+                    reread_expiry.map(|expires_at| Credentials {
+                        access_token: "still-expired".into(),
+                        expires_at: Some(expires_at),
+                        source,
+                    })
+                },
+                |_| None,
+            );
+            assert!(matches!(outcome, Err(PollError::TokenExpired)));
+        }
+    }
+
+    #[test]
+    fn desktop_recovery_skips_missing_and_expired_installations() {
+        let paths: Vec<_> = ["missing.json", "expired.json", "fresh.json", "unused.json"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let credentials = desktop_credentials_for_paths(&paths, true, |path| {
+            if path == paths[0] {
+                return None;
+            }
+            assert_ne!(path, paths[3], "stop once a fresh desktop login is found");
+            Some(Credentials {
+                access_token: "fixture-desktop".into(),
+                expires_at: Some(if path == paths[1] { 0 } else { i64::MAX }),
+                source: CredentialSource::DesktopApp(path.to_path_buf()),
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            credentials.source,
+            CredentialSource::DesktopApp(paths[2].clone())
+        );
+        assert!(
+            desktop_credentials_for_paths(&paths, true, |path| Some(Credentials {
+                access_token: "expired-desktop".into(),
+                expires_at: Some(0),
+                source: CredentialSource::DesktopApp(path.to_path_buf()),
+            }))
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn stale_custom_desktop_and_wsl_sources_stay_pinned() {
+        for source in [
+            CredentialSource::Windows(PathBuf::from("C:/claude-fallback-test/export.json")),
+            CredentialSource::DesktopApp(PathBuf::from("fixture/config.json")),
+            CredentialSource::Wsl {
+                distro: "fixture-distro".into(),
+            },
+        ] {
+            assert!(fresh_desktop_credentials_for_default_path(&source).is_none());
+        }
+    }
+
+    #[test]
     fn a_custom_export_never_falls_back_to_the_desktop_app() {
         // The desktop fallback is scoped to the default CLI path. A profile
         // pointing somewhere else must stay pinned even on this machine,
@@ -1244,6 +1418,57 @@ mod tests {
             assert_eq!(data.session.percentage, percentage);
             assert!(data.session.resets_at.is_none());
             assert!(!data.weekly.available);
+        }
+    }
+
+    #[test]
+    fn weekly_and_fable_only_usage_preserves_the_absent_session() {
+        for session in ["", "\"five_hour\":null,"] {
+            let json = format!(
+                r#"{{{session}"seven_day":{{"utilization":26}},"limits":[{{"kind":"weekly_scoped","percent":43,"scope":{{"model":{{"display_name":"Fable"}}}}}}]}}"#
+            );
+            let mut body = ureq::Body::builder().data(json.into_bytes());
+            let data = parse_usage_body(&mut body).unwrap();
+            let cached: UsageData =
+                serde_json::from_str(&serde_json::to_string(&data).unwrap()).unwrap();
+            assert_eq!(cached, data);
+            assert!(!data.session.available);
+            assert!(data.session.resets_at.is_none());
+            assert!(data.weekly.available);
+            assert_eq!(data.weekly.percentage, 26.0);
+            assert_eq!(data.limits[0].model.as_deref(), Some("Fable"));
+            assert_eq!(data.limits[0].usage.percentage, 43.0);
+        }
+    }
+
+    #[test]
+    fn reset_fallback_does_not_restore_absent_windows_or_replace_usage() {
+        let fallback = usage_from_json(
+            r#"{"five_hour":{"utilization":90,"resets_at":"2030-01-01T00:00:00Z"},"seven_day":{"utilization":95,"resets_at":"2030-01-02T00:00:00Z"}}"#,
+        );
+        for json in [
+            r#"{"seven_day":{"utilization":26}}"#,
+            r#"{"five_hour":{"utilization":0}}"#,
+            r#"{"five_hour":{"utilization":29,"resets_at":"2030-01-03T00:00:00Z"},"seven_day":{"utilization":26}}"#,
+        ] {
+            let mut data = usage_from_json(json);
+            let original = data.clone();
+            fill_missing_reset_times(&mut data, &fallback);
+            for (section, original, fallback) in [
+                (&data.session, &original.session, &fallback.session),
+                (&data.weekly, &original.weekly, &fallback.weekly),
+            ] {
+                assert_eq!(section.available, original.available);
+                assert_eq!(section.percentage, original.percentage);
+                assert_eq!(
+                    section.resets_at,
+                    if original.available {
+                        original.resets_at.or(fallback.resets_at)
+                    } else {
+                        None
+                    }
+                );
+            }
         }
     }
 

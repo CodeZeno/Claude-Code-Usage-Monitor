@@ -1,3 +1,5 @@
+#![allow(unsafe_code, reason = "calls Win32 APIs through the windows crate")]
+
 use std::path::PathBuf;
 
 use eframe::egui;
@@ -29,6 +31,11 @@ const UI_FALLBACK_FONT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/
 /// flattening to clockwise-wound, non-overlapping contours first, or counters
 /// such as the Codex terminal and the OpenCode ring fill in solid.
 ///
+/// The font also maps U+0020 to an empty glyph. GDI, which draws theme
+/// provider-logo layers, treats a font whose characters all sit in
+/// U+F000..U+F0FF as a symbol font and then finds none of its glyphs by
+/// codepoint, so keep that space when the font is rebuilt.
+///
 /// | Codepoint | Mark        | Source artwork                         |
 /// | --------- | ----------- | -------------------------------------- |
 /// | U+F000    | GitHub      | Simple Icons (CC0-1.0)                 |
@@ -39,10 +46,11 @@ const UI_FALLBACK_FONT_BYTES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/
 /// | U+F005    | Cursor      | Lobe Icons (MIT)                       |
 /// | U+F006    | Grok        | Lobe Icons (MIT)                       |
 /// | U+F007    | Copilot     | Lobe Icons (MIT)                       |
+/// | U+F008    | Mistral     | Mistral AI brand kit, on its 7x5 grid  |
 ///
 /// Those licences cover the path data. The logos remain the trademarks of their
 /// owners and identify the provider a setting belongs to.
-const BRAND_MARK_FONT_BYTES: &[u8] = include_bytes!("../icons/brand-marks.ttf");
+pub(crate) const BRAND_MARK_FONT_BYTES: &[u8] = include_bytes!("../icons/brand-marks.ttf");
 
 /// Private-use codepoint of the GitHub mark. Lucide's own glyphs sit below
 /// U+E800, so this cannot collide with the generated subset.
@@ -53,7 +61,7 @@ pub(crate) const GITHUB_MARK_GLYPH: char = '\u{f000}';
 /// font at the next free codepoint and extending this match, which the compiler
 /// asks for. `every_brand_mark_rasterizes_from_the_lucide_family` then checks
 /// that the glyph actually arrived.
-pub(crate) fn provider_mark_glyph(provider: ProviderId) -> char {
+pub(crate) const fn provider_mark_glyph(provider: ProviderId) -> char {
     match provider {
         ProviderId::Claude => '\u{f001}',
         ProviderId::Codex => '\u{f002}',
@@ -62,8 +70,26 @@ pub(crate) fn provider_mark_glyph(provider: ProviderId) -> char {
         ProviderId::Cursor => '\u{f005}',
         ProviderId::Grok => '\u{f006}',
         ProviderId::Copilot => '\u{f007}',
+        ProviderId::Mistral => '\u{f008}',
     }
 }
+
+const _: () = {
+    let mut i = 0;
+    while i < ProviderId::ALL.len() {
+        let mark = provider_mark_glyph(ProviderId::ALL[i]);
+        assert!(mark != GITHUB_MARK_GLYPH, "provider shares the GitHub mark");
+        let mut j = 0;
+        while j < i {
+            assert!(
+                mark != provider_mark_glyph(ProviderId::ALL[j]),
+                "providers share a mark"
+            );
+            j += 1;
+        }
+        i += 1;
+    }
+};
 
 /// Installs the shared fonts, palette, widget visuals, and spacing used by the UI.
 pub(crate) fn configure_style(context: &egui::Context, language: LanguageId) {
@@ -153,6 +179,10 @@ pub(crate) fn configure_style(context: &egui::Context, language: LanguageId) {
 /// Loads the exact font selected by Windows for native menus. Reading the
 /// selected GDI font avoids assuming that every machine still uses Segoe UI.
 fn load_native_menu_font(fonts: &mut egui::FontDefinitions) -> Option<String> {
+    // SAFETY: `metrics` is a live local whose `cbSize` is passed as uiParam, as
+    // SPI_GETNONCLIENTMETRICS requires. The DC and font are checked for validity, the second
+    // GetFontData buffer is exactly the `size` bytes reported by the first, the previous object
+    // is reselected, and the font and DC are released once each.
     unsafe {
         let mut metrics = NONCLIENTMETRICSW {
             cbSize: std::mem::size_of::<NONCLIENTMETRICSW>() as u32,
@@ -407,19 +437,5 @@ mod tests {
                 "the {name} mark rasterized blank"
             );
         }
-    }
-
-    /// Two providers sharing a codepoint would quietly draw the same logo.
-    #[test]
-    fn provider_marks_are_distinct() {
-        let mut marks = ProviderId::ALL
-            .into_iter()
-            .map(provider_mark_glyph)
-            .chain(std::iter::once(GITHUB_MARK_GLYPH))
-            .collect::<Vec<_>>();
-        let total = marks.len();
-        marks.sort_unstable();
-        marks.dedup();
-        assert_eq!(marks.len(), total, "two marks share a codepoint");
     }
 }
