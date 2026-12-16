@@ -90,6 +90,8 @@ pub struct UsageData {
     /// Grok's observed prepaid balance, retained even while the pool is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grok_prepaid: Option<Box<CreditBalance>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub openrouter: Option<Box<OpenRouterSpend>>,
     /// Additional API quotas, exposed only through opt-in theme bindings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<UsageLimit>,
@@ -112,6 +114,16 @@ pub struct UsageLimit {
     pub scope: Option<serde_json::Value>,
     pub is_active: bool,
     pub usage: UsageSection,
+}
+
+/// Only reported USD amounts are cached, never key or account metadata.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpenRouterSpend {
+    pub daily: Option<f64>,
+    pub weekly: Option<f64>,
+    pub monthly: Option<f64>,
+    pub budget: Option<f64>,
+    pub remaining: Option<f64>,
 }
 
 impl UsageData {

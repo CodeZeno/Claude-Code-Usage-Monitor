@@ -17,6 +17,7 @@ pub enum ProviderId {
     Grok = 5,
     Copilot = 6,
     Mistral = 7,
+    OpenRouter = 8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,6 +200,16 @@ pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; ProviderId::ALL.len()] = [
             CredentialSource::CredentialManager("Mistral Vibe login (ai.mistral.vibe)"),
         ],
     },
+    ProviderDescriptor {
+        id: ProviderId::OpenRouter,
+        key: "openrouter",
+        cache_key: "openrouter",
+        display_name: "OpenRouter",
+        settings_description: "Collect spending for the current OpenRouter key",
+        native_menu_command_id: 69,
+        default_enabled: false,
+        credentials: &[CredentialSource::ToolEnvironment("OPENROUTER_API_KEY")],
+    },
 ];
 
 // descriptor() indexes the table by the enum discriminant.
@@ -215,7 +226,7 @@ const _: () = {
 };
 
 impl ProviderId {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
@@ -224,6 +235,7 @@ impl ProviderId {
         Self::Grok,
         Self::Copilot,
         Self::Mistral,
+        Self::OpenRouter,
     ];
 
     pub const fn descriptor(self) -> &'static ProviderDescriptor {

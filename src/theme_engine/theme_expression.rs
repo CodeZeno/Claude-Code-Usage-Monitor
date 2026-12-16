@@ -500,6 +500,7 @@ pub(super) fn format_usage_line(base: &str, context: &DataContext) -> Option<Str
                 | "grok"
                 | "copilot"
                 | "mistral"
+                | "openrouter"
         ))
         || (dynamic.is_none()
             && !matches!(
@@ -542,9 +543,9 @@ pub(super) fn format_usage_line(base: &str, context: &DataContext) -> Option<Str
     if dynamic.is_some() && context.get(&format!("{base}.available")) == Some(0.0) {
         return Some("--".into());
     }
-    // An Antigravity pool may report one window but not the other; an absent
-    // window is "no limit data", not 0% used.
-    if provider.starts_with("antigravity")
+    // An uncapped OpenRouter key and an absent Antigravity window
+    // both lack a denominator for a percentage.
+    if (provider.starts_with("antigravity") || provider == "openrouter")
         && context.get(&format!("{provider}.{window}.available")) == Some(0.0)
     {
         return Some("--".into());

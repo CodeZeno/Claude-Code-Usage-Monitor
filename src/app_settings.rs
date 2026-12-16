@@ -69,6 +69,8 @@ pub struct SettingsFile {
     show_copilot: bool,
     #[serde(default)]
     show_mistral: bool,
+    #[serde(default)]
+    show_openrouter: bool,
     #[serde(default = "default_true")]
     pub custom_theme_enabled: bool,
     /// Show what is left of each allowance instead of what has been spent, so
@@ -144,6 +146,7 @@ impl Default for SettingsFile {
             show_grok: false,
             show_copilot: false,
             show_mistral: false,
+            show_openrouter: false,
             custom_theme_enabled: true,
             usage_countdown: false,
             use_windows_default_font: true,
@@ -244,6 +247,7 @@ impl SettingsFile {
             ProviderId::Grok => self.show_grok,
             ProviderId::Copilot => self.show_copilot,
             ProviderId::Mistral => self.show_mistral,
+            ProviderId::OpenRouter => self.show_openrouter,
         }
     }
 
@@ -293,6 +297,7 @@ impl SettingsFile {
             ProviderId::Grok => self.show_grok = enabled,
             ProviderId::Copilot => self.show_copilot = enabled,
             ProviderId::Mistral => self.show_mistral = enabled,
+            ProviderId::OpenRouter => self.show_openrouter = enabled,
         }
     }
 
@@ -663,6 +668,7 @@ mod tests {
             ProviderId::Grok,
             ProviderId::Copilot,
             ProviderId::Mistral,
+            ProviderId::OpenRouter,
         ]));
 
         let json = settings_json(&settings);
@@ -674,6 +680,7 @@ mod tests {
         assert_eq!(json["show_grok"], true);
         assert_eq!(json["show_copilot"], true);
         assert_eq!(json["show_mistral"], true);
+        assert_eq!(json["show_openrouter"], true);
 
         let decoded = decode_settings(&json.to_string()).unwrap();
         assert_eq!(decoded.enabled_providers(), settings.enabled_providers());

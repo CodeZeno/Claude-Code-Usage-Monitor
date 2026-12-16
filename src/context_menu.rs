@@ -317,6 +317,7 @@ pub fn rendered_label(
         "Grok" => language.text("Grok"),
         "Copilot" => language.text("Copilot"),
         "Mistral" => language.text("Mistral"),
+        "OpenRouter" => language.text("OpenRouter"),
         "Open Dashboard" => language.text("Open Dashboard"),
         "Every minute" => language.text("Every minute"),
         "Every 5 minutes" => language.text("Every 5 minutes"),
@@ -430,6 +431,13 @@ pub fn classic_context_menu() -> ContextMenuDocument {
                 "Mistral",
                 Action::ToggleProvider {
                     provider: Provider::Mistral,
+                },
+            ),
+            ContextMenuItem::action(
+                "provider-openrouter",
+                "OpenRouter",
+                Action::ToggleProvider {
+                    provider: Provider::OpenRouter,
                 },
             ),
         ],

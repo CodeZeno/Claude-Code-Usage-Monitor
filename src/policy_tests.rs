@@ -241,6 +241,7 @@ const ALLOWED_HOSTS: &[(&str, &str)] = &[
         "Copilot sign-in targets, release downloads, project links",
     ),
     ("api.mistral.ai", "Mistral Vibe usage"),
+    ("openrouter.ai", "OpenRouter current key usage and budget"),
     ("example.com", "documentation examples"),
 ];
 

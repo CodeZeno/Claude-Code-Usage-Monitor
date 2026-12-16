@@ -617,6 +617,36 @@ pub(super) const TEXT_TEMPLATE_VALUES: &[TextTemplateValue] = &[
         kind: TextTemplateValueKind::Duration,
     },
     TextTemplateValue {
+        group: "OpenRouter",
+        label: "Today (USD)",
+        expression: "openrouter.usd.daily",
+        kind: TextTemplateValueKind::Number,
+    },
+    TextTemplateValue {
+        group: "OpenRouter",
+        label: "This week (USD)",
+        expression: "openrouter.usd.weekly",
+        kind: TextTemplateValueKind::Number,
+    },
+    TextTemplateValue {
+        group: "OpenRouter",
+        label: "This month (USD)",
+        expression: "openrouter.usd.monthly",
+        kind: TextTemplateValueKind::Number,
+    },
+    TextTemplateValue {
+        group: "OpenRouter",
+        label: "Budget (USD)",
+        expression: "openrouter.usd.budget",
+        kind: TextTemplateValueKind::Number,
+    },
+    TextTemplateValue {
+        group: "OpenRouter",
+        label: "Remaining budget (USD)",
+        expression: "openrouter.usd.remaining",
+        kind: TextTemplateValueKind::Number,
+    },
+    TextTemplateValue {
         group: "Labels",
         label: "Session window label",
         expression: "i18n.session_window",

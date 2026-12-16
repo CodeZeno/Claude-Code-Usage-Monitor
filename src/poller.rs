@@ -278,6 +278,7 @@ mod cursor;
 mod grok;
 mod mistral;
 mod opencode;
+mod openrouter;
 mod retry_after;
 mod windows_credentials;
 
@@ -329,6 +330,12 @@ const PROVIDER_POLLERS: [ProviderPoller; ProviderId::ALL.len()] = [
         id: ProviderId::Mistral,
         poll: |_| mistral::poll_mistral(),
         credential_watch: mistral::credential_watch_snapshot,
+    },
+    ProviderPoller {
+        id: ProviderId::OpenRouter,
+        poll: |_| openrouter::poll_openrouter(),
+        // An inherited process environment cannot change until restart.
+        credential_watch: |_| Vec::new(),
     },
 ];
 
@@ -608,6 +615,7 @@ fn usage_from_fixture(provider: ProviderId, body: &str) -> Option<UsageData> {
         ProviderId::Grok => grok::usage_from_fixture(body),
         ProviderId::Copilot => copilot::usage_from_fixture(body),
         ProviderId::Mistral => mistral::usage_from_fixture(body),
+        ProviderId::OpenRouter => openrouter::usage_from_fixture(body),
     }
 }
 
