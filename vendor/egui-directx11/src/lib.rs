@@ -257,6 +257,11 @@ impl Renderer {
                      clip_rect,
                  }| match primitive {
                     Primitive::Mesh(mesh) => Some((mesh, clip_rect)),
+                    // The dashboard has no embedded views below its opaque WARP surface.
+                    Primitive::Clear(_) => {
+                        log::warn!("embedded view clears are not supported by the D3D11 painter");
+                        None
+                    }
                     Primitive::Callback(..) => {
                         log::warn!("paint callbacks are not yet supported.");
                         None

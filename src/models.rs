@@ -87,6 +87,11 @@ pub struct UsageData {
     pub monthly: Option<UsageSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credits: Option<CreditsSection>,
+    /// Grok's observed prepaid balance, retained even while the pool is active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grok_prepaid: Option<Box<CreditBalance>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub openrouter: Option<Box<OpenRouterSpend>>,
     /// Additional API quotas, exposed only through opt-in theme bindings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub limits: Vec<UsageLimit>,
@@ -111,6 +116,16 @@ pub struct UsageLimit {
     pub usage: UsageSection,
 }
 
+/// Only reported USD amounts are cached, never key or account metadata.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpenRouterSpend {
+    pub daily: Option<f64>,
+    pub weekly: Option<f64>,
+    pub monthly: Option<f64>,
+    pub budget: Option<f64>,
+    pub remaining: Option<f64>,
+}
+
 impl UsageData {
     pub fn mark_stale(&mut self) {
         self.stale = true;
@@ -132,11 +147,11 @@ impl UsageData {
     }
 }
 
-/// Codex reports a credit balance with no ceiling, so the denominator has to
+/// Codex and prepaid Grok accounts report a balance with no ceiling, so the denominator has to
 /// be learned: any rise in the balance is a top-up, and the balance recorded
 /// at that moment becomes what the gauge measures against until the next one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct CodexCreditsState {
+pub struct CreditBalance {
     /// Account whose balance this state belongs to. Older state files did not
     /// record it and are deliberately re-seeded when an account ID is now
     /// available, rather than risking a gauge based on another account.
@@ -147,6 +162,21 @@ pub struct CodexCreditsState {
     /// Balance recorded at the last observed top-up, in raw credits. Seeded
     /// from the first balance we ever see.
     pub baseline: f64,
+}
+
+impl CreditBalance {
+    /// A partial top-up can still leave the balance below the old baseline.
+    /// Compare with the last poll and start over when the account changes.
+    pub fn observe(previous: Option<&Self>, account_id: Option<&str>, balance: f64) -> Self {
+        let baseline = previous
+            .filter(|state| state.account_id.as_deref() == account_id && balance <= state.balance)
+            .map_or(balance, |state| state.baseline.max(balance));
+        Self {
+            account_id: account_id.map(str::to_owned),
+            balance,
+            baseline,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

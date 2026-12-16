@@ -1201,6 +1201,49 @@ fn horizontal_fable_columns_follow_claude_visibility_and_usage_direction() {
 }
 
 #[test]
+fn openrouter_uncapped_usage_keeps_dollars_and_hides_missing_limits() {
+    let data = AppUsageData::from_iter([(
+        ProviderId::OpenRouter,
+        crate::models::UsageData {
+            openrouter: Some(Box::new(crate::models::OpenRouterSpend {
+                daily: Some(1.25),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+    )]);
+    let runtime = ThemeRuntime::from_providers(ProviderSet::from_enabled([ProviderId::OpenRouter]))
+        .with_poll_state(true, false);
+    let ctx = DataContext::from_usage_with_runtime(Some(&data), &Canvas::default(), runtime);
+    assert_eq!(
+        format_template("${openrouter.usd.daily:0.00}", &ctx),
+        "$1.25"
+    );
+    assert_eq!(ctx.get("openrouter.usd.weekly.available"), Some(0.0));
+    let theme = ThemeDocument::starter();
+    for id in [
+        "session-label",
+        "weekly-label",
+        "openrouter-pool-value",
+        "openrouter-pool-segments",
+    ] {
+        let index = theme.surfaces[0]
+            .children
+            .iter()
+            .position(|layer| layer.id == id)
+            .unwrap();
+        assert!(
+            resolve_object_bounds_with_runtime(&theme, 0, index, Some(&data), runtime).is_none(),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        format_template("{openrouter.weekly.display:usage_line}", &ctx),
+        "--"
+    );
+}
+
+#[test]
 fn starter_theme_round_trips_and_validates() {
     let theme = ThemeDocument::starter();
     assert!(theme.validate().is_empty());
@@ -1214,10 +1257,10 @@ fn starter_theme_round_trips_and_validates() {
         .collect::<Vec<_>>();
     // Each Classic progress layer carries its light-mode colours, so the
     // 1.4.9 palette follows the taskbar mode from one layer: five providers
-    // over two windows, plus Grok, Copilot and Mistral, which fill only the
+    // over two windows, plus Grok, Copilot, Mistral and OpenRouter, which fill only the
     // long-window row, plus a credit overlay on that row for the three
     // providers that report credits, plus the eight-segment Fable layer.
-    assert_eq!(segments, [vec![10; 5 * 2 + 3 + 3], vec![8; 1]].concat());
+    assert_eq!(segments, [vec![10; 5 * 2 + 4 + 3], vec![8; 1]].concat());
     assert!(theme.surfaces[0]
         .children
         .iter()
@@ -2418,7 +2461,7 @@ fn starter_adapts_width_segments_and_collapsed_provider_rows() {
         ),
         (
             ThemeRuntime::from_providers(ProviderSet::from_enabled(ProviderId::ALL)),
-            815,
+            905,
             2,
         ),
     ] {
@@ -2494,7 +2537,7 @@ fn starter_has_a_taskbar_widget_and_provider_tray_icons() {
         theme.surfaces[0].placement.reference.region,
         ReferenceRegion::SystemTray
     );
-    assert_eq!(theme.surfaces.len(), 9);
+    assert_eq!(theme.surfaces.len(), 1 + ProviderId::ALL.len());
     assert!(theme.surfaces[1..]
         .iter()
         .all(|surface| surface.placement.nest == SurfaceNest::TrayIcon));
@@ -2615,7 +2658,10 @@ fn classic_vertical_stacks_enabled_providers_and_preserves_tray_roots() {
                 ThemeRuntime::from_providers(providers).with_host_dimensions(host_width, 1440);
             let width = (host_width - 2).min(62);
             let provider_height = |provider| match provider {
-                ProviderId::Grok | ProviderId::Copilot | ProviderId::Mistral => 42,
+                ProviderId::Grok
+                | ProviderId::Copilot
+                | ProviderId::Mistral
+                | ProviderId::OpenRouter => 42,
                 _ => 64,
             };
             let height = providers.iter().map(provider_height).sum();

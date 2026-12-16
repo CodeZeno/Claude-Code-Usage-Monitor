@@ -72,7 +72,7 @@ impl TexturePool {
         for (id, updates) in delta.set.drain() {
             for delta in updates {
                 let egui::ImageData::Color(image) = delta.image;
-                let [width, height] = image.size;
+                let [width, height] = image.resolution();
                 if width == 0 || height == 0 {
                     continue;
                 }
@@ -100,7 +100,7 @@ impl TexturePool {
                             texture,
                             0,
                             Some(&region),
-                            image.pixels.as_ptr().cast(),
+                            image.pixels().as_ptr().cast(),
                             (width * 4) as u32,
                             0,
                         );
@@ -122,7 +122,7 @@ impl TexturePool {
                         ..Default::default()
                     };
                     let data = D3D11_SUBRESOURCE_DATA {
-                        pSysMem: image.pixels.as_ptr().cast(),
+                        pSysMem: image.pixels().as_ptr().cast(),
                         SysMemPitch: (width * 4) as u32,
                         SysMemSlicePitch: 0,
                     };
@@ -142,7 +142,7 @@ impl TexturePool {
                             texture,
                             srv: srv.ok_or_else(invalid_texture)?,
                             sampler,
-                            size: image.size,
+                            size: image.resolution(),
                         },
                     );
                 }

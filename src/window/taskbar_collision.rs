@@ -294,6 +294,7 @@ impl Reader {
                     if let Some(rect) = intersection(element.CachedBoundingRectangle()?, bounds) {
                         let is_tray = element
                             .CachedClassName()?
+                            .display()
                             .to_string()
                             .starts_with("SystemTray.")
                             || tray_rect.is_some_and(|tray| intersection(rect, tray) == Some(rect));

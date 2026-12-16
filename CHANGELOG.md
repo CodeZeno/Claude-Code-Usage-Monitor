@@ -6,6 +6,21 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Added
+
+- See daily, weekly and monthly OpenRouter spending for your existing key and track the applicable budget and reset when available. Thanks to @QI83. ([#191](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/191), [#192](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/192))
+- Show the seven-day OpenCode Go allowance and reset time in a custom theme even when the monthly allowance is closer to running out. The default row still shows the higher usage percentage. Thanks to @QI83. ([#200](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/200), [#265](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/265))
+- Use your existing OpenCode Console CLI sign-in for OpenCode Go without copying a browser cookie. Existing cookie settings still take priority. Thanks to @bsmely. ([#230](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/230))
+- Show prepaid Grok credits once the included pool runs out and the balance starts falling. The gauge uses the first balance seen or the balance after a top-up. Thanks to @russbits. ([#196](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/196))
+
+### Changed
+
+- Update the dashboard and Theme Studio to egui 0.38.0. ([#257](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/257))
+- Update `windows` from 0.62.2 to 0.101.0. ([#250](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/250))
+- Update `zip` from 9.8.2 to 9.9.0. ([#249](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/249))
+- Update `lucide-icons` from 1.78.0 to 1.89.0. ([#258](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/258))
+- Update `ureq` from 3.5.2 to 3.6.0. ([#259](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/259))
+
 ## [2.27.1] - 2026-12-13
 
 ### Changed
