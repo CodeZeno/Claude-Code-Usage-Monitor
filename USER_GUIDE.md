@@ -9,6 +9,7 @@ The instructions below use the app's English labels.
 - [Open the dashboard](#open-the-dashboard)
 - [Duplicate and customise a built-in theme](#duplicate-and-customise-a-built-in-theme)
 - [Choose providers and refresh usage](#choose-providers-and-refresh-usage)
+- [OpenRouter spending](#openrouter-spending)
 - [Show used or remaining allowance](#show-used-or-remaining-allowance)
 - [Windows VM testing for developers](#windows-vm-testing-for-developers)
 
@@ -106,6 +107,30 @@ The setting saves automatically. The default theme and Compact Fluent Quad
 support both directions. Custom themes need to support this setting too; a
 theme that always displays consumed usage may stay unchanged. See the
 [theme binding notes](README.md#usage) if you are editing usage expressions.
+
+## OpenRouter spending
+
+Enable **OpenRouter** under **Providers** if the monitor already inherits
+`OPENROUTER_API_KEY` from your environment. Restart the monitor after a change
+to that environment. The provider is off by default.
+
+Classic and Compact Fluent Quad show today's spend in USD. Hover over the
+widget or tray icon for the daily, weekly and monthly figures reported for
+this key. Recent requests may take a poll to appear. A budget gauge uses
+the effective budget returned by OpenRouter, which can cover a member or
+workspace across several keys. The tooltip identifies the scope and period
+when available. Without a cap, the icon shows **OR**. Account credit balances
+and management keys are outside the scope of this provider.
+
+In a custom theme, set a text layer's Render expression to
+`openrouter.usd.daily.available` and its template to
+`Today ${openrouter.usd.daily:0.00}`. Replace `daily` with `weekly` or
+`monthly` for those totals. Use `openrouter.usd.budget` and
+`openrouter.usd.remaining` for the cap and balance. Each amount has its own
+`.available` flag. The long-window slot `openrouter.weekly.display` follows
+the usage direction setting for the effective budget, whatever its period.
+Check `openrouter.weekly.available` before showing a gauge and use
+`openrouter.weekly.reset.seconds` for its reported reset countdown.
 
 ## OpenCode Go weekly and monthly limits
 

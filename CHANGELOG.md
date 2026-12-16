@@ -8,6 +8,7 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ### Added
 
+- See daily, weekly and monthly OpenRouter spending for your existing key and track the applicable budget and reset when available. Thanks to @QI83. ([#191](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/191), [#192](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/192))
 - Show the seven-day OpenCode Go allowance and reset time in a custom theme even when the monthly allowance is closer to running out. The default row still shows the higher usage percentage. Thanks to @QI83. ([#200](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/200), [#265](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/265))
 - Use your existing OpenCode Console CLI sign-in for OpenCode Go without copying a browser cookie. Existing cookie settings still take priority. Thanks to @bsmely. ([#230](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/230))
 - Show prepaid Grok credits once the included pool runs out and the balance starts falling. The gauge uses the first balance seen or the balance after a top-up. Thanks to @russbits. ([#196](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/196))

@@ -337,6 +337,25 @@ impl DataContext {
         // that has been spent so warning thresholds keep working, while
         // `display` follows the countdown setting.
         self.insert_limits(name, usage, countdown);
+        if name == "openrouter" {
+            let spend = usage.and_then(|data| data.openrouter.as_deref());
+            for (field, amount) in [
+                ("daily", spend.and_then(|s| s.daily)),
+                ("weekly", spend.and_then(|s| s.weekly)),
+                ("monthly", spend.and_then(|s| s.monthly)),
+                ("budget", spend.and_then(|s| s.budget)),
+                ("remaining", spend.and_then(|s| s.remaining)),
+            ] {
+                self.insert(
+                    &format!("openrouter.usd.{field}"),
+                    amount.unwrap_or_default(),
+                );
+                self.insert(
+                    &format!("openrouter.usd.{field}.available"),
+                    amount.is_some() as u8 as f64,
+                );
+            }
+        }
         let display = |percentage: f64| {
             if countdown {
                 100.0 - percentage

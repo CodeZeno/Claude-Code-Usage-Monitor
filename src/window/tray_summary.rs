@@ -143,6 +143,37 @@ pub(super) fn usage_summary_lines(
                 Some(name) => format!("{} ({name})", language.text(descriptor.display_name)),
                 None => language.text(descriptor.display_name).to_string(),
             };
+            if let Some(spend) = usage.openrouter.as_deref() {
+                let mut parts = Vec::new();
+                for (period, amount) in [
+                    (strings.openrouter_today, spend.daily),
+                    (strings.openrouter_week, spend.weekly),
+                    (strings.openrouter_month, spend.monthly),
+                ] {
+                    if let Some(usd) = amount {
+                        parts.push(format!("{period} ${usd:.2}"));
+                    }
+                }
+                if usage.weekly.available {
+                    let (scope, period) =
+                        weekly_label.split_once(' ').unwrap_or((weekly_label, ""));
+                    let scope = match scope {
+                        "Key" => language.text("Key"),
+                        "Member" => language.text("Member"),
+                        "Workspace" => language.text("Workspace"),
+                        "Org" => language.text("Org"),
+                        _ => "USD",
+                    };
+                    let budget = format!("{scope} {period}");
+                    parts.push(format!(
+                        "{} {}",
+                        budget.trim_end(),
+                        window_text(&usage.weekly)
+                    ));
+                }
+                lines.push(format!("{label} {}", parts.join(" | ")));
+                continue;
+            }
             if matches!(provider, ProviderId::Claude | ProviderId::Codex)
                 && !usage.session.available
             {
@@ -482,6 +513,35 @@ mod tests {
                     format!("Claude Code 7d: {expected}.0%"),
                     format!("Codex 7d: {expected}.0%"),
                 ]
+            );
+        }
+    }
+
+    #[test]
+    fn openrouter_shows_spending_without_an_invented_percentage() {
+        let data = [(
+            ProviderId::OpenRouter,
+            crate::models::UsageData {
+                openrouter: Some(Box::new(crate::models::OpenRouterSpend {
+                    daily: Some(0.0),
+                    weekly: Some(1.25),
+                    monthly: Some(8.5),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            },
+        )]
+        .into_iter()
+        .collect();
+        for countdown in [true, false] {
+            assert_eq!(
+                tray_usage_summary_lines(
+                    &data,
+                    ProviderSet::from_enabled([ProviderId::OpenRouter]),
+                    LanguageId::English,
+                    countdown
+                ),
+                ["OpenRouter Today $0.00 | Week $1.25 | Month $8.50"]
             );
         }
     }

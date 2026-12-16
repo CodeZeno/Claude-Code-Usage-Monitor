@@ -1,0 +1,16 @@
+{
+  "data": {
+    "label": "redacted",
+    "usage_daily": 1.25,
+    "usage_weekly": 8.5,
+    "usage_monthly": 20,
+    "effective_budget": {
+      "scope": "key",
+      "reset_interval": "monthly",
+      "limit_usd": 50,
+      "remaining_usd": 30,
+      "spend_usd": 20,
+      "resets_at": "2027-02-01T00:00:00.000Z"
+    }
+  }
+}
