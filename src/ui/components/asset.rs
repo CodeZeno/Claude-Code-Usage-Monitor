@@ -45,7 +45,7 @@ pub(crate) fn asset_card(
     ui.painter()
         .rect_filled(image_rect, 3.0, asset_preview_surface());
     if let Some(texture) = texture {
-        let source_size = texture.size_vec2();
+        let source_size = texture.resolution_vec2();
         let scale = (image_rect.width() / source_size.x)
             .min(image_rect.height() / source_size.y)
             .min(1.0);

@@ -1,8 +1,8 @@
 # Text-only clipboard patch
 
-Based on crates.io `egui-winit` 0.37.0, upstream commit
-`7c0b40402271e8d40cda69f87cf3c2617c2e4382` from
-<https://github.com/emilk/egui/tree/7c0b40402271e8d40cda69f87cf3c2617c2e4382/crates/egui-winit>.
+Based on crates.io `egui-winit` 0.38.0, upstream commit
+`21a8dcf42b84f2e8cbdcfd8b2b414488535d0d67` from
+<https://github.com/emilk/egui/tree/21a8dcf42b84f2e8cbdcfd8b2b414488535d0d67/crates/egui-winit>.
 The upstream MIT and Apache-2.0 licenses are included.
 
 This application keeps native text copy/cut/paste but disables image clipboard
