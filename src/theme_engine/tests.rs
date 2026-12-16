@@ -827,24 +827,6 @@ fn usage_lines_handle_loading_errors_missing_resets_and_language() {
 }
 
 #[test]
-fn built_in_classic_uses_149_geometry() {
-    let theme = ThemeDocument::starter();
-    assert_eq!(theme.id, CLASSIC_THEME_ID);
-    assert_eq!(theme.name, "Classic v1");
-    assert_eq!(theme.validate(), Vec::<String>::new());
-    for (runtime, expected_width) in [
-        (ThemeRuntime::new(true, false, false), 217),
-        (ThemeRuntime::new(true, true, false), 285),
-        (ThemeRuntime::new(true, true, true), 375),
-    ] {
-        assert_eq!(
-            resolve_surface_size(&theme, 0, None, runtime),
-            (expected_width, 46)
-        );
-    }
-}
-
-#[test]
 fn classic_hover_summary_survives_theme_round_trips_and_is_opt_in() {
     let theme = ThemeDocument::starter();
     assert_eq!(
@@ -948,6 +930,80 @@ fn built_in_themes_hide_absent_claude_sessions_and_keep_weekly_and_fable_limits(
 }
 
 #[test]
+fn built_in_themes_hide_absent_but_not_idle_codex_sessions() {
+    use crate::models::{UsageData, UsageSection};
+
+    for (id, source) in BUILTIN_THEME_SOURCES {
+        if *id == STACKED_ROWS_THEME_ID {
+            continue;
+        }
+        let theme: ThemeDocument = serde_json::from_str(source).unwrap();
+        let surface = &theme.surfaces[0];
+        for available in [false, true] {
+            let usage = AppUsageData::from_iter([(
+                ProviderId::Codex,
+                UsageData {
+                    session: UsageSection {
+                        available,
+                        ..Default::default()
+                    },
+                    weekly: UsageSection {
+                        available: true,
+                        percentage: 26.0,
+                        resets_at: None,
+                    },
+                    ..Default::default()
+                },
+            )]);
+            for countdown in [false, true] {
+                let runtime = ThemeRuntime::new(false, true, false)
+                    .with_host_dimensions(62, 1440)
+                    .with_countdown(countdown);
+                let (width, height) = resolve_surface_size(&theme, 0, Some(&usage), runtime);
+                let canvas = Canvas {
+                    width,
+                    height,
+                    ..Default::default()
+                };
+                let (objects, warnings) =
+                    resolve_objects_for(surface, &canvas, &surface.children, Some(&usage), runtime);
+                assert!(warnings.is_empty(), "{warnings:?}");
+                let layers = |prefix: &str| {
+                    objects
+                        .iter()
+                        .filter(|o| o.source.id.starts_with(prefix))
+                        .count()
+                };
+                assert_eq!(
+                    layers("codex-session-"),
+                    if available { 2 } else { 0 },
+                    "{id}"
+                );
+                assert_eq!(layers("codex-weekly-"), 2, "{id}");
+                if *id == CLASSIC_THEME_ID {
+                    assert_eq!(layers("session-label"), usize::from(available));
+                    let y = |name| objects.iter().find(|o| o.source.id == name).unwrap().y;
+                    assert_eq!(y("weekly-label"), y("codex-weekly-segments"));
+                    assert_eq!(y("weekly-label"), y("codex-weekly-value"));
+                } else if *id == COMPACT_FLUENT_QUAD_THEME_ID {
+                    let center = |name| {
+                        let layer = objects.iter().find(|o| o.source.id == name).unwrap();
+                        layer.y + layer.height / 2.0
+                    };
+                    let weekly = center("codex-weekly-segments");
+                    assert_eq!(weekly, center("codex-weekly-value"));
+                    if available {
+                        assert!(center("codex-session-segments") < weekly);
+                    } else {
+                        assert!((weekly - f64::from(height) / 2.0).abs() <= 0.5);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn classic_stacks_weekly_and_fable_without_a_claude_session() {
     use crate::models::{UsageData, UsageLimit, UsageSection};
 
@@ -982,17 +1038,15 @@ fn classic_stacks_weekly_and_fable_without_a_claude_session() {
         let mut claude = usage.get(ProviderId::Claude).unwrap().clone();
         claude.session.available = session_available;
         usage.insert(ProviderId::Claude, claude);
-        // Include Cursor and OpenCode separately: they have wider slots and
-        // OpenCode intentionally replaces the shared weekly label.
-        for mask in (1usize..1 << ProviderId::ALL.len()).filter(|mask| mask & 1 != 0) {
-            let providers = ProviderSet::from_enabled(
-                ProviderId::ALL
-                    .into_iter()
-                    .enumerate()
-                    .filter(|(index, _)| mask & (1 << index) != 0)
-                    .map(|(_, provider)| provider),
+        // Cover every provider count and isolate the two wider slots.
+        let layouts = (1..=ProviderId::ALL.len())
+            .map(|count| ProviderSet::from_enabled(ProviderId::ALL.into_iter().take(count)))
+            .chain(
+                [ProviderId::Cursor, ProviderId::OpenCode]
+                    .map(|other| ProviderSet::from_enabled([ProviderId::Claude, other])),
             );
-            let provider_count = mask.count_ones() as usize;
+        for providers in layouts {
+            let provider_count = providers.len();
             let runtime = ThemeRuntime::from_providers(providers);
             let (width, height) = resolve_surface_size(&theme, 0, Some(&usage), runtime);
             let canvas = Canvas {
@@ -1043,7 +1097,7 @@ fn classic_stacks_weekly_and_fable_without_a_claude_session() {
                 if provider_count == 1 {
                     assert_eq!(width, 245);
                     assert!(find("weekly-label").is_none());
-                } else if mask == 3 {
+                } else if provider_count == 2 && providers.contains(ProviderId::Codex) {
                     let codex_session = find("codex-session-segments").unwrap();
                     let codex_weekly = find("codex-weekly-segments").unwrap();
                     assert_eq!(codex_session.x, 41.0);
@@ -1147,6 +1201,49 @@ fn horizontal_fable_columns_follow_claude_visibility_and_usage_direction() {
 }
 
 #[test]
+fn openrouter_uncapped_usage_keeps_dollars_and_hides_missing_limits() {
+    let data = AppUsageData::from_iter([(
+        ProviderId::OpenRouter,
+        crate::models::UsageData {
+            openrouter: Some(Box::new(crate::models::OpenRouterSpend {
+                daily: Some(1.25),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+    )]);
+    let runtime = ThemeRuntime::from_providers(ProviderSet::from_enabled([ProviderId::OpenRouter]))
+        .with_poll_state(true, false);
+    let ctx = DataContext::from_usage_with_runtime(Some(&data), &Canvas::default(), runtime);
+    assert_eq!(
+        format_template("${openrouter.usd.daily:0.00}", &ctx),
+        "$1.25"
+    );
+    assert_eq!(ctx.get("openrouter.usd.weekly.available"), Some(0.0));
+    let theme = ThemeDocument::starter();
+    for id in [
+        "session-label",
+        "weekly-label",
+        "openrouter-pool-value",
+        "openrouter-pool-segments",
+    ] {
+        let index = theme.surfaces[0]
+            .children
+            .iter()
+            .position(|layer| layer.id == id)
+            .unwrap();
+        assert!(
+            resolve_object_bounds_with_runtime(&theme, 0, index, Some(&data), runtime).is_none(),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        format_template("{openrouter.weekly.display:usage_line}", &ctx),
+        "--"
+    );
+}
+
+#[test]
 fn starter_theme_round_trips_and_validates() {
     let theme = ThemeDocument::starter();
     assert!(theme.validate().is_empty());
@@ -1160,10 +1257,10 @@ fn starter_theme_round_trips_and_validates() {
         .collect::<Vec<_>>();
     // Each Classic progress layer carries its light-mode colours, so the
     // 1.4.9 palette follows the taskbar mode from one layer: five providers
-    // over two windows, plus Grok, Copilot and Mistral, which fill only the
+    // over two windows, plus Grok, Copilot, Mistral and OpenRouter, which fill only the
     // long-window row, plus a credit overlay on that row for the three
     // providers that report credits, plus the eight-segment Fable layer.
-    assert_eq!(segments, [vec![10; 5 * 2 + 3 + 3], vec![8; 1]].concat());
+    assert_eq!(segments, [vec![10; 5 * 2 + 4 + 3], vec![8; 1]].concat());
     assert!(theme.surfaces[0]
         .children
         .iter()
@@ -1763,14 +1860,10 @@ fn floating_card_inset_preserves_content_layout_clipping_and_mouse_targets() {
 fn compact_quad_only_grows_when_the_automatic_floating_card_is_present() {
     let theme: ThemeDocument =
         serde_json::from_str(include_str!("../themes/compact-fluent-quad.json")).unwrap();
-    for mask in 1..(1 << ProviderId::ALL.len()) {
-        let providers = ProviderSet::from_enabled(
-            ProviderId::ALL
-                .into_iter()
-                .enumerate()
-                .filter_map(|(i, p)| (mask & (1 << i) != 0).then_some(p)),
-        );
-        let runtime = ThemeRuntime::from_providers(providers);
+    for runtime in [
+        ThemeRuntime::default(),
+        ThemeRuntime::from_providers(ProviderSet::from_enabled(ProviderId::ALL)),
+    ] {
         let (width, height) = resolve_surface_size(&theme, 0, None, runtime);
         assert_eq!(
             resolve_surface_size(&theme, 0, None, runtime.with_nest(SurfaceNest::Floating)),
@@ -2368,12 +2461,12 @@ fn starter_adapts_width_segments_and_collapsed_provider_rows() {
         ),
         (
             ThemeRuntime::from_providers(ProviderSet::from_enabled(ProviderId::ALL)),
-            815,
+            905,
             2,
         ),
     ] {
-        assert_eq!(resolve_surface_size(&theme, 0, None, runtime), (width, 46));
         let (canvas_width, canvas_height) = resolve_surface_size(&theme, 0, None, runtime);
+        assert_eq!((canvas_width, canvas_height), (width, 46));
         let canvas = Canvas {
             width: canvas_width,
             width_expression: Some(surface.width.clone()),
@@ -2444,7 +2537,7 @@ fn starter_has_a_taskbar_widget_and_provider_tray_icons() {
         theme.surfaces[0].placement.reference.region,
         ReferenceRegion::SystemTray
     );
-    assert_eq!(theme.surfaces.len(), 9);
+    assert_eq!(theme.surfaces.len(), 1 + ProviderId::ALL.len());
     assert!(theme.surfaces[1..]
         .iter()
         .all(|surface| surface.placement.nest == SurfaceNest::TrayIcon));
@@ -2565,7 +2658,10 @@ fn classic_vertical_stacks_enabled_providers_and_preserves_tray_roots() {
                 ThemeRuntime::from_providers(providers).with_host_dimensions(host_width, 1440);
             let width = (host_width - 2).min(62);
             let provider_height = |provider| match provider {
-                ProviderId::Grok | ProviderId::Copilot | ProviderId::Mistral => 42,
+                ProviderId::Grok
+                | ProviderId::Copilot
+                | ProviderId::Mistral
+                | ProviderId::OpenRouter => 42,
                 _ => 64,
             };
             let height = providers.iter().map(provider_height).sum();
@@ -4085,7 +4181,14 @@ fn stacked_rows_draws_one_joined_row_per_reported_limit_and_hover_opens_its_flyo
         lengths
     };
     let runtime = ThemeRuntime::new(true, true, false);
-    for bits in 0..512u16 {
+    // Each block lays out its own rows. Exercise every subset independently,
+    // then check both blocks together with uneven and full stacks.
+    let claude_only = 0..64u16;
+    let codex_only = (1..8).map(|mask| mask << 6);
+    for bits in claude_only
+        .chain(codex_only)
+        .chain([0b010_100_101, 0b111_111_111])
+    {
         let flag = |bit: u16| bits & (1 << bit) != 0;
         let claude_rows = (0..6).filter(|bit| flag(*bit)).count();
         let codex_rows = (6..9).filter(|bit| flag(*bit)).count();

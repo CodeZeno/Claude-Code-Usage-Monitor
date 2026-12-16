@@ -42,9 +42,9 @@ pub(super) fn poll_accounts(
             Some(path) => match provider {
                 ProviderId::Claude => claude::poll_account(path),
                 ProviderId::Codex => codex::poll_account(path),
-                _ => poll_provider(provider),
+                _ => poll_provider(provider, previous),
             },
-            None => poll_provider(provider),
+            None => poll_provider(provider, previous),
         },
         on_progress,
     )

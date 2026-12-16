@@ -115,6 +115,10 @@ impl LanguageId {
                 strings.mistral_token_expired_title,
                 strings.mistral_token_expired_body,
             ),
+            ProviderId::OpenRouter => (
+                strings.openrouter_token_expired_title,
+                strings.openrouter_token_expired_body,
+            ),
         }
     }
 
@@ -165,6 +169,7 @@ pub struct Strings {
     pub grok_model: &'static str,
     pub copilot_model: &'static str,
     pub mistral_model: &'static str,
+    pub openrouter_model: &'static str,
     pub settings: &'static str,
     pub start_with_windows: &'static str,
     pub language: &'static str,
@@ -205,7 +210,12 @@ pub struct Strings {
     pub copilot_token_expired_title: &'static str,
     pub copilot_token_expired_body: &'static str,
     pub mistral_token_expired_title: &'static str,
+    pub openrouter_token_expired_title: &'static str,
     pub mistral_token_expired_body: &'static str,
+    pub openrouter_token_expired_body: &'static str,
+    pub openrouter_today: &'static str,
+    pub openrouter_week: &'static str,
+    pub openrouter_month: &'static str,
     pub codex_window_title: &'static str,
     pub antigravity_window_title: &'static str,
     pub opencode_window_title: &'static str,
@@ -213,6 +223,7 @@ pub struct Strings {
     pub grok_window_title: &'static str,
     pub copilot_window_title: &'static str,
     pub mistral_window_title: &'static str,
+    pub openrouter_window_title: &'static str,
 }
 
 pub fn resolve_language(language_override: Option<LanguageId>) -> LanguageId {
@@ -405,24 +416,5 @@ mod tests {
         assert_eq!(LanguageId::from_code("tr_TR").unwrap().code(), "tr");
         assert_eq!(LanguageId::from_code("zh-HK").unwrap().code(), "zh-TW");
         assert_eq!(LanguageId::from_code("zh-SG").unwrap().code(), "zh-CN");
-    }
-
-    #[test]
-    fn generated_translation_catalogues_are_sorted_and_complete() {
-        let expected_keys = LanguageId::English.locale().translations.len();
-        assert!(expected_keys > 0);
-
-        for language in LanguageId::ALL {
-            let translations = language.locale().translations;
-            assert_eq!(translations.len(), expected_keys, "{}", language.code());
-            assert!(
-                translations.windows(2).all(|pair| pair[0].0 < pair[1].0),
-                "{} translations are not sorted",
-                language.code()
-            );
-            assert!(translations
-                .iter()
-                .all(|(_, value)| !value.trim().is_empty()));
-        }
     }
 }

@@ -6,8 +6,34 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ## [Unreleased]
 
+### Added
+
+- See daily, weekly and monthly OpenRouter spending for your existing key and track the applicable budget and reset when available. Thanks to @QI83. ([#191](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/191), [#192](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/192))
+- Show the seven-day OpenCode Go allowance and reset time in a custom theme even when the monthly allowance is closer to running out. The default row still shows the higher usage percentage. Thanks to @QI83. ([#200](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/200), [#265](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/265))
+- Use your existing OpenCode Console CLI sign-in for OpenCode Go without copying a browser cookie. Existing cookie settings still take priority. Thanks to @bsmely. ([#230](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/230))
+- Show prepaid Grok credits once the included pool runs out and the balance starts falling. The gauge uses the first balance seen or the balance after a top-up. Thanks to @russbits. ([#196](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/196))
+
+### Changed
+
+- Update `windows` from 0.62.2 to 0.101.0. ([#250](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/250))
+- Update `zip` from 9.8.2 to 9.9.0. ([#249](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/249))
+- Update `lucide-icons` from 1.78.0 to 1.89.0. ([#258](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/258))
+- Update `ureq` from 3.5.2 to 3.6.0. ([#259](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/259))
+
+## [2.27.1] - 2026-12-13
+
+### Changed
+
+- Speed up local tests by trimming repeated theme layouts and polling scenarios. Builds now catch missing provider registrations, conflicting logo assignments and an empty translation catalogue before tests run.
+
 ### Fixed
 
+- Stop Stacked Rows flyouts from flashing open and closed when they overlap the pointer on a floating widget. ([#263](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/263))
+- Keep the context menu open when you browse submenus on a taskbar-docked widget. Escape and clicks outside the menu still dismiss it. Thanks to @watatatata810 for the fix and @3r1ce for the Windows 10 verification. ([#234](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/234), [#245](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/245), [#252](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/252))
+- Find the Claude desktop sign-in in newer `anthropicpbc.claude_<id>` folders, including when the Claude Code CLI has no saved login. Thanks to @francesco1119. ([#253](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/253), [#254](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/254))
+- Keep companion flyouts on the same monitor as the widget when you move it to another display. Flyouts assigned to a separate display keep their original placement. Thanks to @hybrid2102. ([#261](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/261))
+- Hide the five-hour meter and tooltip entry when Codex reports only a weekly limit. Classic v1, Classic Vertical and Compact Fluent Quad still show a five-hour limit with zero usage. Thanks to @Hugo-Polloli. ([#262](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/262))
+- Update `serde_json` to 1.0.157 to address three JSON parsing advisories, and replace the yanked versions of `pin-project-lite`, `serde`, `serde_core` and `serde_derive`. ([#260](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/260))
 - Find the Cursor sign-in again on Cursor builds that encrypt their stored login. Cursor reported "no Cursor session found" even while signed in, because newer builds keep the token encrypted with Windows' per-user data protection; the monitor now decrypts it the same way Cursor does, read-only, and still reads logins that older or unencrypted setups store as plain text. Setting `CURSOR_SESSION_TOKEN` is no longer needed as a workaround. Thanks to @q2333gh for the detailed report. ([#237](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/issues/237))
 
 ## [2.27.0] - 2026-11-30
@@ -1797,4 +1823,5 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 [2.25.3]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.2...v2.25.3
 [2.26.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.25.3...v2.26.0
 [2.27.0]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.26.0...v2.27.0
-[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...HEAD
+[2.27.1]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.0...v2.27.1
+[Unreleased]: https://github.com/CodeZeno/Claude-Code-Usage-Monitor/compare/v2.27.1...HEAD

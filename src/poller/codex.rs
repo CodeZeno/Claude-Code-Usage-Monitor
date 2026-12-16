@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::{build_agent, unix_to_system_time, PollError};
 use crate::app_settings;
 use crate::diagnose;
-use crate::models::{CodexCreditsState, CreditsSection, UsageData, UsageSection};
+use crate::models::{CreditBalance, CreditsSection, UsageData, UsageSection};
 
 const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -266,11 +266,11 @@ fn credit_state_file_name(path: &Path, account_id: Option<&str>) -> String {
 /// shown, because a top-up that happens while the bar is hidden still has to
 /// move the baseline.
 fn codex_credits(
-    previous: Option<CodexCreditsState>,
+    previous: Option<CreditBalance>,
     credits: &CodexCredits,
     limit_reached: bool,
     account_id: Option<&str>,
-) -> (CodexCreditsState, Option<CreditsSection>) {
+) -> (CreditBalance, Option<CreditsSection>) {
     let balance = credits
         .balance
         .as_deref()
@@ -278,18 +278,8 @@ fn codex_credits(
         .filter(|balance| balance.is_finite() && *balance >= 0.0)
         .unwrap_or_default();
 
-    let previous = previous.filter(|state| state.account_id.as_deref() == account_id);
-    let baseline = match previous {
-        // A rise can only come from a top-up. Seed from the first balance we
-        // see, which reads as untouched until the next top-up corrects it.
-        Some(previous) if balance <= previous.balance => previous.baseline.max(balance),
-        _ => balance,
-    };
-    let state = CodexCreditsState {
-        account_id: account_id.map(str::to_owned),
-        balance,
-        baseline,
-    };
+    let state = CreditBalance::observe(previous.as_ref(), account_id, balance);
+    let baseline = state.baseline;
 
     // The bars stay on the ordinary windows until two things are true at once:
     // an allowance is spent, and credits have actually started going down
@@ -551,7 +541,7 @@ mod tests {
 
     #[test]
     fn spending_against_a_baseline_fills_the_gauge() {
-        let previous = CodexCreditsState {
+        let previous = CreditBalance {
             account_id: None,
             balance: 2500.0,
             baseline: 2500.0,
@@ -567,7 +557,7 @@ mod tests {
 
     #[test]
     fn a_rise_in_the_balance_is_a_reload_and_rebaselines() {
-        let previous = CodexCreditsState {
+        let previous = CreditBalance {
             account_id: None,
             balance: 100.0,
             baseline: 2500.0,
@@ -582,7 +572,7 @@ mod tests {
 
     #[test]
     fn changing_accounts_reseeds_the_credit_baseline() {
-        let previous = CodexCreditsState {
+        let previous = CreditBalance {
             account_id: Some("old-account".into()),
             balance: 100.0,
             baseline: 2500.0,
@@ -604,7 +594,7 @@ mod tests {
 
     #[test]
     fn the_gauge_hides_while_an_allowance_remains() {
-        let previous = CodexCreditsState {
+        let previous = CreditBalance {
             account_id: None,
             balance: 2000.0,
             baseline: 2500.0,
@@ -632,7 +622,7 @@ mod tests {
 
     #[test]
     fn a_reached_overage_limit_pins_the_gauge_full() {
-        let previous = CodexCreditsState {
+        let previous = CreditBalance {
             account_id: None,
             balance: 500.0,
             baseline: 1000.0,

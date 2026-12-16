@@ -1200,6 +1200,10 @@ pub const VALUE_GROUPS: &[ValueGroup] = &[
                       fields below; `dual_mode`, `crossfade_opacity`, `reported`",
     },
     ValueGroup {
+        pattern: "openrouter.usd.",
+        description: "Key spending (daily, weekly, monthly) and effective budget (budget, remaining) in USD. Each amount has an available flag",
+    },
+    ValueGroup {
         pattern: "accounts.",
         description: "Named Claude Code and Codex accounts: \
                       `accounts.<provider>.<id>.` followed by the window fields below, \

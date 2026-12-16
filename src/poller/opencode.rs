@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{build_agent, parse_iso8601, PollError};
 use crate::diagnose;
-use crate::models::{UsageData, UsageSection};
+use crate::models::{UsageData, UsageLimit, UsageSection};
 
 const GO_STATUS_URL: &str = "https://opencode.ai/console/api/go/status";
 const DASHBOARD_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
@@ -24,9 +24,15 @@ struct DashboardConfig {
     auth_cookie: String,
 }
 
+#[derive(Hash)]
+enum Login {
+    Cookie(String),
+    Console(String),
+}
+
 struct DashboardCredentials {
     workspace_id: String,
-    auth_cookie: String,
+    login: Login,
     source: String,
 }
 
@@ -129,7 +135,19 @@ fn usage_data_from_dashboard(usage: &DashboardUsage) -> Option<UsageData> {
     let (weekly, weekly_label) = select_long_window(usage);
 
     Some(UsageData {
-        limits: Vec::new(),
+        // The automatic long window can be the month. Keep the actual week
+        // addressable through the same optional quota bindings as other limits.
+        limits: usage
+            .weekly
+            .iter()
+            .map(|week| UsageLimit {
+                key: "weekly_7d".into(),
+                kind: "weekly".into(),
+                label: "7d".into(),
+                usage: section_from_window(week),
+                ..Default::default()
+            })
+            .collect(),
         session,
         weekly,
         weekly_label,
@@ -170,15 +188,59 @@ fn read_dashboard_credentials() -> Option<DashboardCredentials> {
         if valid_workspace_id(&workspace_id) && valid_cookie(&auth_cookie) {
             return Some(DashboardCredentials {
                 workspace_id,
-                auth_cookie,
+                login: Login::Cookie(auth_cookie),
                 source: "environment".to_string(),
             });
         }
     }
 
-    dashboard_config_paths()
+    saved_login(dashboard_config_paths(), console_login_path())
+}
+
+fn console_login_path() -> Option<PathBuf> {
+    let data = non_empty_environment("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            crate::known_folders::home_dir().map(|home| home.join(".local").join("share"))
+        })?;
+    Some(data.join("opencode-console").join("credential.json"))
+}
+
+fn saved_login(configs: Vec<PathBuf>, console: Option<PathBuf>) -> Option<DashboardCredentials> {
+    // An explicitly configured workspace always wins, even if the CLI is
+    // signed in to a different organisation.
+    configs
         .into_iter()
         .find_map(|path| read_dashboard_config(&path))
+        .or_else(|| read_console_login(&console?))
+}
+
+fn read_console_login(path: &Path) -> Option<DashboardCredentials> {
+    #[derive(Deserialize)]
+    struct SignIn {
+        r#type: String,
+        server: String,
+        #[serde(rename = "orgID")]
+        org_id: String,
+        access: String,
+    }
+
+    let sign_in: SignIn = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    // The CLI also supports self-hosted servers. Their logins must never
+    // reach the fixed OpenCode Go endpoint.
+    if sign_in.r#type != "oauth"
+        || sign_in.server.trim_end_matches('/') != "https://opencode.ai/console"
+        || !valid_workspace_id(&sign_in.org_id)
+        || sign_in.access.is_empty()
+        || !sign_in.access.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        return None;
+    }
+    Some(DashboardCredentials {
+        workspace_id: sign_in.org_id,
+        login: Login::Console(sign_in.access),
+        source: "OpenCode Console CLI".into(),
+    })
 }
 
 fn read_dashboard_config(path: &Path) -> Option<DashboardCredentials> {
@@ -191,7 +253,7 @@ fn read_dashboard_config(path: &Path) -> Option<DashboardCredentials> {
     }
     Some(DashboardCredentials {
         workspace_id,
-        auth_cookie,
+        login: Login::Cookie(auth_cookie),
         source: path.display().to_string(),
     })
 }
@@ -204,33 +266,25 @@ fn fetch_go_status(
     credentials: &DashboardCredentials,
     url: &str,
 ) -> Result<DashboardUsage, PollError> {
-    let cookie = if credentials.auth_cookie.split(';').any(|part| {
-        let part = part.trim_start();
-        part.starts_with("auth=") || part.starts_with("__Host-console_session=")
-    }) {
-        credentials.auth_cookie.clone()
-    } else {
-        format!(
-            "{}={}",
-            bare_cookie_name(&credentials.auth_cookie),
-            credentials.auth_cookie
-        )
-    };
-
-    let mut response = match build_agent()?
+    let request = build_agent()?
         .get(url)
         .header("Accept", "application/json")
         .header("x-org-id", &credentials.workspace_id)
-        .header("Cookie", &cookie)
-        .header("User-Agent", DASHBOARD_USER_AGENT)
-        .call()
-        .and_then(super::check_http_status)
-    {
+        .header("User-Agent", DASHBOARD_USER_AGENT);
+    let request = match &credentials.login {
+        Login::Cookie(value) => request.header("Cookie", cookie_header(value)),
+        Login::Console(access) => request.header("Authorization", format!("Bearer {access}")),
+    };
+
+    let mut response = match request.call().and_then(super::check_http_status) {
         Ok(response) => response,
         Err(ureq::Error::StatusCode(status @ (401 | 403))) => {
+            let source = match &credentials.login {
+                Login::Cookie(value) => format!("cookie {}", cookie_names(&cookie_header(value))),
+                Login::Console(_) => "Console CLI login".into(),
+            };
             diagnose::log(format!(
-                "OpenCode Go console returned {status} for cookie {}",
-                cookie_names(&cookie)
+                "OpenCode Go console returned {status} for {source}"
             ));
             return Err(PollError::AuthRequired);
         }
@@ -248,6 +302,17 @@ fn fetch_go_status(
             PollError::RequestFailed
         })?;
     usage_from_status(status)
+}
+
+fn cookie_header(value: &str) -> String {
+    if value.split(';').any(|part| {
+        let part = part.trim_start();
+        part.starts_with("auth=") || part.starts_with("__Host-console_session=")
+    }) {
+        value.to_owned()
+    } else {
+        format!("{}={value}", bare_cookie_name(value))
+    }
 }
 
 /// Names the cookie for a value configured without one. Console sessions are
@@ -370,11 +435,9 @@ fn credential_watch_signature() -> String {
         Some(credentials) => {
             let mut hasher = DefaultHasher::new();
             credentials.workspace_id.hash(&mut hasher);
-            credentials.auth_cookie.hash(&mut hasher);
+            credentials.login.hash(&mut hasher);
             parts.push(format!(
-                "dashboard|present|{}|{}|{:x}|{}",
-                credentials.workspace_id.len(),
-                credentials.auth_cookie.len(),
+                "dashboard|present|{:x}|{}",
                 hasher.finish(),
                 credentials.source
             ));
@@ -458,6 +521,56 @@ mod tests {
     }
 
     #[test]
+    fn themes_keep_the_seven_day_meter_when_monthly_is_more_used() {
+        use crate::models::AppUsageData;
+        use crate::providers::ProviderId;
+        use crate::theme_engine::{format_template, Canvas, DataContext, ThemeRuntime};
+
+        let usage = usage_from_fixture(GO_STATUS_JSON).unwrap();
+        let mut cache = serde_json::to_value(&usage).unwrap();
+        let context = |cache: &serde_json::Value| {
+            let usage = serde_json::from_value(cache.clone()).unwrap();
+            let data = AppUsageData::from_iter([(ProviderId::OpenCode, usage)]);
+            DataContext::from_usage_with_runtime(
+                Some(&data),
+                &Canvas::default(),
+                ThemeRuntime::default().with_countdown(true),
+            )
+        };
+        let values = context(&cache);
+        assert_eq!(values.get("opencode.weekly.percentage"), Some(60.0));
+        assert_eq!(values.get("opencode.monthly.percentage"), Some(60.0));
+        assert_eq!(values.get("opencode.limits.weekly_7d.available"), Some(1.0));
+        assert_eq!(
+            values.get("opencode.limits.weekly_7d.percentage"),
+            Some(45.0)
+        );
+        assert_eq!(
+            format_template(
+                "{opencode.limits.weekly_7d.label} {opencode.limits.weekly_7d.display:usage_badge}",
+                &values
+            ),
+            "7d 55%"
+        );
+        assert_eq!(
+            format_template(
+                "{opencode.limits.weekly_7d.reset.unix:utc_iso_date}",
+                &values
+            ),
+            "2026-09-21"
+        );
+
+        // An older cache may only contain the automatically selected month.
+        cache.as_object_mut().unwrap().remove("limits");
+        let old = context(&cache);
+        assert_eq!(old.get("opencode.limits.weekly_7d.available"), Some(0.0));
+        assert_eq!(
+            format_template("{opencode.limits.weekly_7d:usage_line}", &old),
+            "--"
+        );
+    }
+
+    #[test]
     fn console_status_preserves_idle_rolling_window_without_reset() {
         let json = GO_STATUS_JSON
             .replace("\"250000000\"", "\"0\"")
@@ -517,6 +630,22 @@ mod tests {
         body: &str,
         cookie: &str,
     ) -> (Result<DashboardUsage, PollError>, String) {
+        send_status_request(
+            status,
+            body,
+            &DashboardCredentials {
+                workspace_id: "wrk_example".into(),
+                login: Login::Cookie(cookie.into()),
+                source: "test".into(),
+            },
+        )
+    }
+
+    fn send_status_request(
+        status: u16,
+        body: &str,
+        login: &DashboardCredentials,
+    ) -> (Result<DashboardUsage, PollError>, String) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         use std::time::Duration;
@@ -548,15 +677,64 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
             String::from_utf8(request).unwrap()
         });
-        let result = fetch_go_status(
-            &DashboardCredentials {
-                workspace_id: "wrk_example".into(),
-                auth_cookie: cookie.into(),
-                source: "test".into(),
-            },
-            &url,
-        );
+        let result = fetch_go_status(login, &url);
         (result, server.join().unwrap())
+    }
+
+    #[test]
+    fn console_sign_in_is_a_fallback_and_never_sends_a_cookie() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("credential.json");
+        let config = dir.path().join("config.json");
+        let login = r#"{"type":"oauth","server":"https://opencode.ai/console","orgID":"org_example","access":"test-login"}"#;
+        std::fs::write(&file, login).unwrap();
+        let load = || saved_login(vec![config.clone()], Some(file.clone()));
+        let cli = load().expect("a signed-in Console should supply a login");
+        let (result, request) = send_status_request(200, GO_STATUS_JSON, &cli);
+        assert_eq!(result.unwrap().weekly.unwrap().usage_percent, 45.0);
+        let request = request.to_ascii_lowercase();
+        assert!(request.contains("\r\nx-org-id: org_example\r\n"));
+        assert!(request.contains("\r\nauthorization: bearer test-login\r\n"));
+        assert!(!request.contains("\r\ncookie:"));
+        assert_eq!(
+            send_status_request(401, "{}", &cli).0,
+            Err(PollError::AuthRequired)
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), login);
+
+        std::fs::write(
+            &config,
+            r#"{"workspaceId":"wrk_explicit","authCookie":"st_example"}"#,
+        )
+        .unwrap();
+        let (_, request) = send_status_request(200, GO_STATUS_JSON, &load().unwrap());
+        let request = request.to_ascii_lowercase();
+        assert!(request.contains("\r\nx-org-id: wrk_explicit\r\n"));
+        assert!(request.contains("\r\ncookie: __host-console_session=st_example\r\n"));
+        assert!(!request.contains("\r\nauthorization:"));
+    }
+
+    #[test]
+    fn console_login_rejects_other_servers_keys_and_invalid_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("credential.json");
+        for (field, value) in [
+            ("server", "https://opencode.ai/console.other"),
+            ("server", "https://example.invalid/console"),
+            ("type", "key"),
+            ("orgID", ""),
+            ("orgID", "other\r\nX-Injected: true"),
+            ("access", ""),
+            ("access", "example\r\nX-Injected: true"),
+        ] {
+            let mut login = serde_json::json!({
+                "type": "oauth", "server": "https://opencode.ai/console",
+                "orgID": "org_example", "access": "test-login"
+            });
+            login[field] = value.into();
+            std::fs::write(&file, login.to_string()).unwrap();
+            assert!(read_console_login(&file).is_none(), "{field}");
+        }
     }
 
     #[test]
@@ -672,6 +850,7 @@ mod tests {
         let (section, label) = select_long_window(&usage);
         assert!(section.available);
         assert_eq!(label.as_deref(), Some("30d"));
+        assert!(usage_data_from_dashboard(&usage).unwrap().limits.is_empty());
         assert!(!select_long_window(&DashboardUsage::default()).0.available);
     }
 

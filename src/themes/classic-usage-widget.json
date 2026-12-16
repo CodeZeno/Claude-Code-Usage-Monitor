@@ -60,7 +60,7 @@
         {
           "id": "session-label",
           "name": "5-hour label",
-          "render": "!(providers.count == 1 && providers.claude.enabled && claude.weekly.available && !claude.session.available)",
+          "render": "providers.count > (providers.claude.enabled && claude.weekly.available && !claude.session.available) + (providers.codex.enabled && codex.available && !codex.five_hour.available) + providers.openrouter.enabled",
           "x": "13",
           "y": "5",
           "width": "18",
@@ -83,9 +83,9 @@
         {
           "id": "weekly-label",
           "name": "7-day label",
-          "render": "!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1)",
+          "render": "!providers.opencode.enabled && !((providers.claude.enabled && claude.weekly.available && !claude.session.available && claude.model.fable.available) && providers.count == 1) && !(providers.openrouter.enabled && providers.count == 1)",
           "x": "13",
-          "y": "28 - 12 * (providers.count == 1 && providers.claude.enabled && claude.weekly.available && !claude.session.available)",
+          "y": "28 - 12 * (providers.count == 1 && ((providers.claude.enabled && claude.weekly.available && !claude.session.available) || (providers.codex.enabled && codex.available && !codex.five_hour.available)))",
           "width": "18",
           "height": "13",
           "content": {
@@ -417,7 +417,7 @@
         {
           "id": "codex-session-segments",
           "name": "Codex 5-hour segments",
-          "render": "1",
+          "render": "!codex.available || codex.five_hour.available",
           "parent": "codex-provider",
           "y": "5",
           "width": "ceil(10 / max(1, providers.count)) * 11 - 1",
@@ -443,7 +443,7 @@
         {
           "id": "codex-session-value",
           "name": "Codex 5-hour value",
-          "render": "1",
+          "render": "!codex.available || codex.five_hour.available",
           "parent": "codex-provider",
           "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
           "y": "5",
@@ -469,7 +469,7 @@
           "name": "Codex 7-day segments",
           "render": "1",
           "parent": "codex-provider",
-          "y": "28",
+          "y": "28 - 12 * (providers.count == 1 && codex.available && !codex.five_hour.available)",
           "width": "ceil(10 / max(1, providers.count)) * 11 - 1",
           "height": "13",
           "content": {
@@ -496,7 +496,7 @@
           "render": "!codex.credits.available",
           "parent": "codex-provider",
           "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
-          "y": "28",
+          "y": "28 - 12 * (providers.count == 1 && codex.available && !codex.five_hour.available)",
           "width": "62",
           "height": "13",
           "content": {
@@ -786,7 +786,7 @@
           "name": "codex credit overlay",
           "render": "codex.credits.available",
           "parent": "codex-provider",
-          "y": "28",
+          "y": "28 - 12 * (providers.count == 1 && codex.available && !codex.five_hour.available)",
           "width": "ceil(10 / max(1, providers.count)) * 11 - 1",
           "height": "13",
           "content": {
@@ -814,7 +814,7 @@
           "render": "codex.credits.available",
           "parent": "codex-provider",
           "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
-          "y": "28",
+          "y": "28 - 12 * (providers.count == 1 && codex.available && !codex.five_hour.available)",
           "width": "62",
           "height": "13",
           "content": {
@@ -1047,6 +1047,88 @@
           "content": {
             "type": "text",
             "template": "{mistral.weekly.display:usage_line}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-provider",
+          "name": "OpenRouter provider",
+          "render": "providers.openrouter.enabled",
+          "parent": "provider-row",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 62",
+          "height": "46"
+        },
+        {
+          "id": "openrouter-pool-segments",
+          "name": "OpenRouter pool segments",
+          "render": "openrouter.weekly.available",
+          "parent": "openrouter-provider",
+          "y": "28",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1",
+          "height": "13",
+          "content": {
+            "type": "progress",
+            "value": "openrouter.weekly.display",
+            "direction": "left_to_right",
+            "fill": {
+              "color": "#66B5FFFF",
+              "light_color": "#3165ADFF"
+            },
+            "track": {
+              "color": "#444444FF",
+              "light_color": "#AAAAAAFF"
+            },
+            "corner_radius": "2",
+            "segments": 10,
+            "segments_expression": "ceil(10 / max(1, providers.count))",
+            "segment_gap": "1"
+          }
+        },
+        {
+          "id": "openrouter-pool-value",
+          "name": "OpenRouter pool value",
+          "render": "openrouter.weekly.available || openrouter.usd.daily.available == 0",
+          "parent": "openrouter-provider",
+          "x": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4",
+          "y": "28",
+          "width": "62",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.weekly.display:usage_line}",
+            "font_family": "Segoe UI",
+            "font_size": "12",
+            "weight": "medium",
+            "rendering": "clear_type",
+            "contrast": "1",
+            "align": "left",
+            "color": {
+              "color": "#F5F5F5FF",
+              "light_color": "#1F1F1FFF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-today",
+          "name": "OpenRouter daily spend",
+          "render": "openrouter.usd.daily.available",
+          "parent": "openrouter-provider",
+          "x": "0",
+          "y": "5 + 11 * (openrouter.weekly.available == 0)",
+          "width": "ceil(10 / max(1, providers.count)) * 11 - 1 + 4 + 62",
+          "height": "13",
+          "content": {
+            "type": "text",
+            "template": "OR 1d ${openrouter.usd.daily:0.00}",
             "font_family": "Segoe UI",
             "font_size": "12",
             "weight": "medium",
@@ -2852,6 +2934,212 @@
             "align": "center",
             "color": {
               "color": "#1B5E20FF"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "openrouter-tray-icon",
+      "name": "OpenRouter usage",
+      "render": "providers.openrouter.enabled",
+      "mouse_events": {
+        "click": "toggle(\"main\", render)",
+        "double_click": "toggle(\"main\", render)",
+        "right_click": "show_context_menu(\"classic-v1\")"
+      },
+      "placement": {
+        "nest": "tray_icon"
+      },
+      "width": "64",
+      "height": "64",
+      "background": {
+        "type": "colour",
+        "colour": {
+          "color": "#FFFFFFFF"
+        }
+      },
+      "corner_radius": "3",
+      "children": [
+        {
+          "id": "openrouter-tray-high-outline",
+          "name": "OpenRouter high-usage black outline",
+          "render": "openrouter.headline.percentage >= 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#164F94FF"
+            }
+          },
+          "corner_radius": "3"
+        },
+        {
+          "id": "openrouter-tray-low-fill",
+          "name": "OpenRouter normal black fill",
+          "render": "openrouter.headline.percentage < 90",
+          "parent": "openrouter-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#3165ADFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "openrouter-tray-high-fill",
+          "name": "OpenRouter high-usage white fill",
+          "render": "openrouter.headline.percentage >= 90",
+          "parent": "openrouter-tray-icon",
+          "x": "3",
+          "y": "3",
+          "width": "58",
+          "height": "58",
+          "background": {
+            "type": "colour",
+            "colour": {
+              "color": "#FFFFFFFF"
+            }
+          },
+          "corner_radius": "1"
+        },
+        {
+          "id": "openrouter-tray-placeholder",
+          "name": "OpenRouter loading placeholder",
+          "render": "data.poll_ok == 0 || openrouter.weekly.available == 0",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "OR",
+            "font_family": "Arial Bold",
+            "font_size": "34",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-tray-low-one-digit",
+          "name": "OpenRouter normal one-digit percentage",
+          "render": "data.poll_ok && openrouter.weekly.available && openrouter.headline.display < 9.5 && openrouter.headline.percentage < 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-tray-low-two-digits",
+          "name": "OpenRouter normal two-digit percentage",
+          "render": "data.poll_ok && openrouter.weekly.available && openrouter.headline.display >= 9.5 && openrouter.headline.display < 99.5 && openrouter.headline.percentage < 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-tray-low-three-digits",
+          "name": "OpenRouter normal three-digit percentage",
+          "render": "data.poll_ok && openrouter.weekly.available && openrouter.headline.display >= 99.5 && openrouter.headline.percentage < 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#FFFFFFFF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-tray-high-one-digit",
+          "name": "OpenRouter high-usage one-digit percentage",
+          "render": "data.poll_ok && openrouter.weekly.available && openrouter.headline.display < 9.5 && openrouter.headline.percentage >= 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "50",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#164F94FF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-tray-high-two-digits",
+          "name": "OpenRouter high-usage two-digit percentage",
+          "render": "data.poll_ok && openrouter.weekly.available && openrouter.headline.display >= 9.5 && openrouter.headline.display < 99.5 && openrouter.headline.percentage >= 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "42",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#164F94FF"
+            }
+          }
+        },
+        {
+          "id": "openrouter-tray-high-three-digits",
+          "name": "OpenRouter high-usage three-digit percentage",
+          "render": "data.poll_ok && openrouter.weekly.available && openrouter.headline.display >= 99.5 && openrouter.headline.percentage >= 90",
+          "parent": "openrouter-tray-icon",
+          "width": "64",
+          "height": "64",
+          "content": {
+            "type": "text",
+            "template": "{openrouter.headline.display:0}",
+            "font_family": "Arial Bold",
+            "font_size": "30",
+            "weight": "bold",
+            "align": "center",
+            "color": {
+              "color": "#164F94FF"
             }
           }
         }

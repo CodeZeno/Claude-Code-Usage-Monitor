@@ -1383,6 +1383,9 @@ fn render_layered() {
         );
         positioned.placement.offset_x = placement.offset_x;
         positioned.placement.offset_y = placement.offset_y;
+        if surface_index != 0 && !desktop_nested {
+            sync_mirror_input(target_hwnd, surface);
+        }
         let hosted = position_custom_theme(target_hwnd, &positioned, scale);
         if !hosted {
             continue;

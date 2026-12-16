@@ -88,6 +88,7 @@ use crate::ui::tokens::{
 };
 
 const DEFAULT_LIVE_APPLY: bool = false;
+const _: () = assert!(!DEFAULT_LIVE_APPLY, "Live apply must be opt-in");
 const CONTEXT_MENU_SUBMENU_OVERLAP: f32 = 2.0;
 
 #[derive(Clone, Copy)]
