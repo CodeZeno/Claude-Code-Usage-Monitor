@@ -15,6 +15,8 @@ changes grouped into Added, Changed, Fixed, and Removed where applicable.
 
 ### Changed
 
+- Update `httpdate` from 1.0.3 to 1.0.4. ([#272](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/272))
+- Update `lucide-icons` from 1.89.0 to 1.91.0. ([#273](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/273))
 - Update the dashboard and Theme Studio to egui 0.38.0. ([#257](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/257))
 - Update `windows` from 0.62.2 to 0.101.0. ([#250](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/250))
 - Update `zip` from 9.8.2 to 9.9.0. ([#249](https://github.com/CodeZeno/Claude-Code-Usage-Monitor/pull/249))
