@@ -11,7 +11,7 @@ use super::{
     PollError,
 };
 use crate::diagnose;
-use crate::models::{CreditsSection, UsageData};
+use crate::models::{CreditsSection, UsageData, UsageSection};
 
 mod cli;
 mod limits;
@@ -319,12 +319,39 @@ fn usage_from_response(response: UsageResponse) -> UsageData {
         }
     }
 
+    // Enterprise seats report no five-hour or weekly window: the spend cap is
+    // their only limit. Show it as the long window, as Codex does with its
+    // spend control, instead of rejecting the response as empty.
+    if !data.session.available && !data.weekly.available {
+        if let Some(monthly) = response.spend.as_ref().and_then(spend_cap_section) {
+            data.weekly = monthly.clone();
+            data.weekly_label = Some("30d".to_string());
+            data.monthly = Some(monthly);
+            // The cap is the limit itself here, not overflow past plan limits.
+            return data;
+        }
+    }
+
     data.credits = response
         .spend
         .as_ref()
         .and_then(|spend| claude_credits(spend, &data));
 
     data
+}
+
+/// The spend cap as a usage window, for accounts whose only limit it is.
+fn spend_cap_section(spend: &SpendResponse) -> Option<UsageSection> {
+    let used = spend.used.as_ref()?.major();
+    let total = spend.limit.as_ref()?.major();
+    if !spend.enabled || !used.is_finite() || !total.is_finite() || total <= 0.0 {
+        return None;
+    }
+    Some(UsageSection {
+        available: true,
+        percentage: ((used / total) * 100.0).clamp(0.0, 100.0),
+        resets_at: None,
+    })
 }
 
 /// What a failed call to the usage endpoint actually tells us.
@@ -1612,5 +1639,47 @@ mod tests {
                                  "limit": {"amount_minor": 5000, "exponent": 2},
                                  "enabled": true}}"#;
         assert!(usage_from_json(json).credits.is_none());
+    }
+
+    #[test]
+    fn an_enterprise_spend_cap_is_shown_when_there_are_no_windows() {
+        // Shape taken from a live Enterprise /api/oauth/usage response.
+        let response: UsageResponse = serde_json::from_str(
+            r#"{
+                "five_hour": null,
+                "seven_day": null,
+                "limits": [],
+                "spend": {
+                    "used": {"amount_minor": 127, "currency": "USD", "exponent": 2},
+                    "limit": {"amount_minor": 50000, "currency": "USD", "exponent": 2},
+                    "percent": 0,
+                    "enabled": true
+                }
+            }"#,
+        )
+        .expect("the fixture should deserialize");
+
+        let data = validated_usage_from_response(response)
+            .unwrap_or_else(|_| panic!("a spend cap is a usable limit"));
+
+        assert!(!data.session.available);
+        assert!(data.weekly.available);
+        assert!((data.weekly.percentage - 0.254).abs() < 0.0001, "{data:?}");
+        assert_eq!(data.weekly_label.as_deref(), Some("30d"));
+        assert_eq!(data.monthly.as_ref(), Some(&data.weekly));
+        // The cap is the limit itself, so it is not also shown as credits.
+        assert!(data.credits.is_none());
+    }
+
+    #[test]
+    fn a_disabled_spend_cap_without_windows_is_still_empty() {
+        let response: UsageResponse = serde_json::from_str(
+            r#"{"five_hour": null, "seven_day": null,
+                "spend": {"used": {"amount_minor": 127, "exponent": 2},
+                          "limit": {"amount_minor": 50000, "exponent": 2}, "enabled": false}}"#,
+        )
+        .expect("the fixture should deserialize");
+
+        assert!(validated_usage_from_response(response).is_err());
     }
 }
