@@ -81,6 +81,7 @@ body:
         - Grok Build
         - GitHub Copilot
         - Mistral Vibe
+        - Devin
     validations:
       required: true
   - type: textarea

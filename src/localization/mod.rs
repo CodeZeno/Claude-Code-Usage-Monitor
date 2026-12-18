@@ -119,6 +119,10 @@ impl LanguageId {
                 strings.openrouter_token_expired_title,
                 strings.openrouter_token_expired_body,
             ),
+            ProviderId::Devin => (
+                strings.devin_token_expired_title,
+                strings.devin_token_expired_body,
+            ),
         }
     }
 
@@ -170,6 +174,7 @@ pub struct Strings {
     pub copilot_model: &'static str,
     pub mistral_model: &'static str,
     pub openrouter_model: &'static str,
+    pub devin_model: &'static str,
     pub settings: &'static str,
     pub start_with_windows: &'static str,
     pub language: &'static str,
@@ -216,6 +221,8 @@ pub struct Strings {
     pub openrouter_today: &'static str,
     pub openrouter_week: &'static str,
     pub openrouter_month: &'static str,
+    pub devin_token_expired_title: &'static str,
+    pub devin_token_expired_body: &'static str,
     pub codex_window_title: &'static str,
     pub antigravity_window_title: &'static str,
     pub opencode_window_title: &'static str,
@@ -224,6 +231,7 @@ pub struct Strings {
     pub copilot_window_title: &'static str,
     pub mistral_window_title: &'static str,
     pub openrouter_window_title: &'static str,
+    pub devin_window_title: &'static str,
 }
 
 pub fn resolve_language(language_override: Option<LanguageId>) -> LanguageId {

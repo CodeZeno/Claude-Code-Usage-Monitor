@@ -501,6 +501,7 @@ pub(super) fn format_usage_line(base: &str, context: &DataContext) -> Option<Str
                 | "copilot"
                 | "mistral"
                 | "openrouter"
+                | "devin"
         ))
         || (dynamic.is_none()
             && !matches!(

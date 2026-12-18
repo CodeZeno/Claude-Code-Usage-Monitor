@@ -18,6 +18,7 @@ pub enum ProviderId {
     Copilot = 6,
     Mistral = 7,
     OpenRouter = 8,
+    Devin = 9,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +211,28 @@ pub const PROVIDER_DESCRIPTORS: [ProviderDescriptor; ProviderId::ALL.len()] = [
         default_enabled: false,
         credentials: &[CredentialSource::ToolEnvironment("OPENROUTER_API_KEY")],
     },
+    ProviderDescriptor {
+        id: ProviderId::Devin,
+        key: "devin",
+        cache_key: "devin",
+        display_name: "Devin",
+        settings_description: "Collect usage from Devin",
+        native_menu_command_id: 70,
+        default_enabled: false,
+        credentials: &[
+            CredentialSource::ToolEnvironment("WINDSURF_API_KEY"),
+            CredentialSource::SignInFile("%APPDATA%/devin/credentials.toml (Devin CLI)"),
+            CredentialSource::SignInFile(
+                "%APPDATA%/devin/User/globalStorage/state.vscdb (Devin Desktop)",
+            ),
+            CredentialSource::SignInFile(
+                "%APPDATA%/Devin - Next/User/globalStorage/state.vscdb (Devin - Next)",
+            ),
+            CredentialSource::SignInFile(
+                "%APPDATA%/Windsurf/User/globalStorage/state.vscdb (Windsurf)",
+            ),
+        ],
+    },
 ];
 
 // descriptor() indexes the table by the enum discriminant.
@@ -226,7 +249,7 @@ const _: () = {
 };
 
 impl ProviderId {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Claude,
         Self::Codex,
         Self::Antigravity,
@@ -236,6 +259,7 @@ impl ProviderId {
         Self::Copilot,
         Self::Mistral,
         Self::OpenRouter,
+        Self::Devin,
     ];
 
     pub const fn descriptor(self) -> &'static ProviderDescriptor {

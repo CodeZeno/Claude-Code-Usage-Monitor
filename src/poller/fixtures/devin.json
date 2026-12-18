@@ -1,0 +1,25 @@
+{
+  "userStatus": {
+    "teamsTier": "TEAMS_TIER_DEVIN_PRO",
+    "planStatus": {
+      "planInfo": {
+        "teamsTier": "TEAMS_TIER_DEVIN_PRO",
+        "planName": "Pro",
+        "isDevin": true,
+        "billingStrategy": "BILLING_STRATEGY_QUOTA"
+      },
+      "planStart": "2026-11-10T00:00:00Z",
+      "planEnd": "2026-12-10T00:00:00Z",
+      "dailyQuotaRemainingPercent": 72,
+      "weeklyQuotaRemainingPercent": 86,
+      "dailyQuotaResetAtUnix": "1796803200",
+      "weeklyQuotaResetAtUnix": "1797148800"
+    }
+  },
+  "planInfo": {
+    "teamsTier": "TEAMS_TIER_DEVIN_PRO",
+    "planName": "Pro",
+    "isDevin": true,
+    "billingStrategy": "BILLING_STRATEGY_QUOTA"
+  }
+}
