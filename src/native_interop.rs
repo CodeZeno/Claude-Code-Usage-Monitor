@@ -625,6 +625,33 @@ pub fn unhook_win_event(hook: HWINEVENTHOOK) {
     }
 }
 
+/// Add foreground and topmost flags so dialogs opened by the background monitor
+/// or updater process appear above the active dashboard and other windows.
+pub fn foreground_message_box_style(style: MESSAGEBOX_STYLE) -> MESSAGEBOX_STYLE {
+    style | MB_SETFOREGROUND | MB_TOPMOST
+}
+
+/// Show a Win32 message box that appears in front of the active window.
+pub fn show_message_box(
+    owner: Option<HWND>,
+    title: &str,
+    message: &str,
+    style: MESSAGEBOX_STYLE,
+) -> MESSAGEBOX_RESULT {
+    let title_wide = wide_str(title);
+    let message_wide = wide_str(message);
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers kept alive by locals until
+    // MessageBoxW returns; `owner` is passed by value and Windows validates it.
+    unsafe {
+        MessageBoxW(
+            owner,
+            PCWSTR::from_raw(message_wide.as_ptr()),
+            PCWSTR::from_raw(title_wide.as_ptr()),
+            foreground_message_box_style(style),
+        )
+    }
+}
+
 /// Convert a Rust string to a null-terminated wide string
 pub fn wide_str(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

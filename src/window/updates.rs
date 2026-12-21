@@ -97,18 +97,12 @@ fn show_update_prompt(hwnd: HWND, strings: Strings, update: &AvailableUpdate) ->
         .update_prompt_now
         .replace("{version}", update.version());
 
-    // SAFETY: both strings are NUL-terminated UTF-16 buffers kept alive by locals until
-    // MessageBoxW returns; the owner HWND is only used by value.
-    unsafe {
-        let title_wide = native_interop::wide_str(strings.update_available);
-        let message_wide = native_interop::wide_str(&message);
-        MessageBoxW(
-            Some(hwnd),
-            PCWSTR::from_raw(message_wide.as_ptr()),
-            PCWSTR::from_raw(title_wide.as_ptr()),
-            MB_YESNO | MB_ICONQUESTION,
-        ) == IDYES
-    }
+    native_interop::show_message_box(
+        Some(hwnd),
+        strings.update_available,
+        &message,
+        MB_YESNO | MB_ICONQUESTION,
+    ) == IDYES
 }
 
 pub(super) fn begin_update_check(hwnd: HWND, interactive: bool) {

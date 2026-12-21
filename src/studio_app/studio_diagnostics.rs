@@ -100,6 +100,13 @@ fn set_recording(owner: isize, enabled: bool) -> Result<(), String> {
     send_owner_message(owner, message)
 }
 
+fn message_grants_monitor_foreground(message: u32) -> bool {
+    matches!(
+        message,
+        native_interop::WM_APP_CHECK_FOR_UPDATES | native_interop::WM_APP_UPDATE_ACTION
+    )
+}
+
 pub(super) fn send_owner_message(owner: isize, message: u32) -> Result<(), String> {
     // Resolve at send time as well as during periodic refresh: a click can
     // arrive before the dashboard has observed the replacement monitor.
@@ -107,6 +114,9 @@ pub(super) fn send_owner_message(owner: isize, message: u32) -> Result<(), Strin
         "Dashboard is not connected to a running monitor. Open Settings from the monitor's tray menu."
             .to_string()
     })?;
+    if message_grants_monitor_foreground(message) {
+        crate::dashboard::allow_monitor_foreground(owner);
+    }
     // SAFETY: the message carries no pointers; if the owner window has gone, PostMessageW
     // fails and the error is returned.
     unsafe {
@@ -277,5 +287,17 @@ mod tests {
             .unwrap_err()
             .contains("not connected"));
         assert!(send_owner_message(-1, WM_APP_REFRESH_NOW).is_err());
+    }
+
+    #[test]
+    fn update_messages_grant_monitor_foreground_rights() {
+        assert!(message_grants_monitor_foreground(
+            native_interop::WM_APP_CHECK_FOR_UPDATES
+        ));
+        assert!(message_grants_monitor_foreground(
+            native_interop::WM_APP_UPDATE_ACTION
+        ));
+        assert!(!message_grants_monitor_foreground(WM_APP_REFRESH_NOW));
+        assert!(!message_grants_monitor_foreground(WM_APP_SETTINGS_UPDATED));
     }
 }

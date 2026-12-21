@@ -12,8 +12,8 @@ use windows::Win32::System::Threading::{
     INFINITE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetClassNameW, GetWindowThreadProcessId, IsWindow, MessageBoxW, PostMessageW,
-    SetForegroundWindow, ShowWindowAsync, MB_ICONERROR, MB_OK, SW_RESTORE, WM_CLOSE,
+    AllowSetForegroundWindow, FindWindowW, GetClassNameW, GetWindowThreadProcessId, IsWindow,
+    PostMessageW, SetForegroundWindow, ShowWindowAsync, MB_ICONERROR, MB_OK, SW_RESTORE, WM_CLOSE,
 };
 
 pub(crate) const DASHBOARD_TITLE: &str = "Claude Code Usage Monitor";
@@ -102,6 +102,17 @@ pub(crate) fn resolve_monitor_owner(owner: isize) -> Option<isize> {
         return Some(owner);
     }
     read_live_update_snapshot().map(|snapshot| snapshot.owner)
+}
+
+pub(crate) fn allow_monitor_foreground(owner: isize) {
+    let Some(process_id) = monitor_process_id(owner) else {
+        return;
+    };
+    // SAFETY: AllowSetForegroundWindow takes only a process ID by value; Windows ignores
+    // it if this process does not currently hold foreground rights or if `process_id` exited.
+    unsafe {
+        let _ = AllowSetForegroundWindow(process_id);
+    }
 }
 
 pub(crate) fn read_update_status(owner: isize) -> UpdateStatus {
@@ -251,18 +262,12 @@ pub fn request_from_existing_monitor() -> Result<(), String> {
 
 pub fn report_launch_failure(owner: HWND, detail: &str) {
     crate::diagnose::log(format!("dashboard launch failed: {detail}"));
-    // SAFETY: `title` and `message` are NUL-terminated UTF-16 locals that live until
-    // MessageBoxW returns; an invalid `owner` is rejected by Windows.
-    unsafe {
-        let title = crate::native_interop::wide_str(language().text("Unable to open dashboard"));
-        let message = crate::native_interop::wide_str(detail);
-        let _ = MessageBoxW(
-            Some(owner),
-            PCWSTR::from_raw(message.as_ptr()),
-            PCWSTR::from_raw(title.as_ptr()),
-            MB_OK | MB_ICONERROR,
-        );
-    }
+    let _ = crate::native_interop::show_message_box(
+        Some(owner),
+        language().text("Unable to open dashboard"),
+        detail,
+        MB_OK | MB_ICONERROR,
+    );
 }
 
 fn find_dashboard_window(title: &str) -> Option<HWND> {
