@@ -680,33 +680,12 @@ fn set_window_title(hwnd: HWND, strings: Strings) {
 }
 
 fn show_info_message(hwnd: HWND, title: &str, message: &str) {
-    // SAFETY: both strings are NUL-terminated UTF-16 buffers kept alive by locals until
-    // MessageBoxW returns; the owner HWND is only used by value.
-    unsafe {
-        let title_wide = native_interop::wide_str(title);
-        let message_wide = native_interop::wide_str(message);
-        let _ = MessageBoxW(
-            Some(hwnd),
-            PCWSTR::from_raw(message_wide.as_ptr()),
-            PCWSTR::from_raw(title_wide.as_ptr()),
-            MB_OK | MB_ICONINFORMATION,
-        );
-    }
+    let _ =
+        native_interop::show_message_box(Some(hwnd), title, message, MB_OK | MB_ICONINFORMATION);
 }
 
 fn show_error_message(hwnd: HWND, title: &str, message: &str) {
-    // SAFETY: both strings are NUL-terminated UTF-16 buffers kept alive by locals until
-    // MessageBoxW returns; the owner HWND is only used by value.
-    unsafe {
-        let title_wide = native_interop::wide_str(title);
-        let message_wide = native_interop::wide_str(message);
-        let _ = MessageBoxW(
-            Some(hwnd),
-            PCWSTR::from_raw(message_wide.as_ptr()),
-            PCWSTR::from_raw(title_wide.as_ptr()),
-            MB_OK | MB_ICONERROR,
-        );
-    }
+    let _ = native_interop::show_message_box(Some(hwnd), title, message, MB_OK | MB_ICONERROR);
 }
 
 fn apply_language_to_state(state: &mut AppState, language_override: Option<LanguageId>) {

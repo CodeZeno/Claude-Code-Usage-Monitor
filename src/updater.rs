@@ -7,10 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK};
 
 const GITHUB_API_ACCEPT: &str = "application/vnd.github+json";
 const GITHUB_API_VERSION: &str = "2022-11-28";
@@ -654,22 +653,12 @@ fn normalize_path(path: &Path) -> String {
 }
 
 fn show_error_message(title: &str, message: &str) {
-    // SAFETY: both wide strings are NUL-terminated locals that live until MessageBoxW
-    // returns; a null owner window is allowed.
-    unsafe {
-        let title_wide = wide_str(title);
-        let message_wide = wide_str(message);
-        let _ = MessageBoxW(
-            Some(HWND::default()),
-            PCWSTR::from_raw(message_wide.as_ptr()),
-            PCWSTR::from_raw(title_wide.as_ptr()),
-            MB_OK | MB_ICONERROR,
-        );
-    }
-}
-
-fn wide_str(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain(std::iter::once(0)).collect()
+    let _ = crate::native_interop::show_message_box(
+        Some(HWND::default()),
+        title,
+        message,
+        MB_OK | MB_ICONERROR,
+    );
 }
 
 #[cfg(test)]

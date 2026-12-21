@@ -276,3 +276,17 @@ fn detaching_a_child_never_exposes_parent_relative_coordinates_as_a_popup() {
         UnregisterClassW(PCWSTR(class.as_ptr()), Some(instance.into())).unwrap();
     }
 }
+
+#[test]
+fn foreground_message_box_style_sets_foreground_and_topmost_flags() {
+    for base in [
+        MB_OK | MB_ICONINFORMATION,
+        MB_OK | MB_ICONERROR,
+        MB_YESNO | MB_ICONQUESTION,
+    ] {
+        let style = foreground_message_box_style(base);
+        assert_eq!(style.0 & base.0, base.0);
+        assert_ne!(style.0 & MB_SETFOREGROUND.0, 0);
+        assert_ne!(style.0 & MB_TOPMOST.0, 0);
+    }
+}
