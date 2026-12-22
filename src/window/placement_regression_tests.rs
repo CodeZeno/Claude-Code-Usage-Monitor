@@ -1225,7 +1225,7 @@ fn flyouts_stay_next_to_a_widget_moved_along_the_taskbar_or_off_it() {
             };
             let mut authored = theme.clone();
             authored.surfaces[0].placement =
-                positioning::authored_widget_placement(&theme.surfaces[0].placement, 1, true, true);
+                positioning::authored_widget_placement(&theme.surfaces[0].placement, 1, false);
             let authored_widget = rect_of(&authored, 0);
             let moved_to = |placement: theme_engine::Placement| {
                 let mut moved = theme.clone();
@@ -1293,14 +1293,14 @@ fn flyouts_do_not_move_while_the_widget_sits_beside_a_side_taskbar_tray() {
         .clone();
     // Its anchors are for a horizontal bar, and would overlap a side bar's tray.
     assert_eq!(
-        positioning::authored_widget_placement(&authored, 2, true, false),
+        positioning::authored_widget_placement(&authored, 2, true),
         positioning::dock_placement(2, 0, 1.0, false)
     );
-    // A floating widget has left the bar, so only the display changes.
+    // Anywhere else, only the display changes.
     let mut expected = authored.clone();
     expected.reference.display = 2;
     assert_eq!(
-        positioning::authored_widget_placement(&authored, 2, false, false),
+        positioning::authored_widget_placement(&authored, 2, false),
         expected
     );
 }
