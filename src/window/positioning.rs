@@ -339,14 +339,20 @@ pub(super) fn position_custom_theme_internal(
     let taskbar = native_interop::taskbar_for_monitor(&taskbars, &displays, display.handle);
     let width = scaled_theme_dimension(theme.canvas.width.max(1), scale);
     let height = scaled_theme_dimension(theme.canvas.height.max(1), scale);
-    let tray = taskbar.and_then(|tb| taskbar_tray_rect(&theme.placement, tb.hwnd, tb.rect));
+    let (bar, tray) = match widget_move.and_then(|moved| moved.stand_in_bar) {
+        Some(bar) => (Some(bar), None),
+        None => (
+            taskbar.map(|tb| tb.rect),
+            taskbar.and_then(|tb| taskbar_tray_rect(&theme.placement, tb.hwnd, tb.rect)),
+        ),
+    };
     let rect = surface_screen_rect(
         &theme.placement,
         width,
         height,
         scale,
         display.rect,
-        taskbar.map(|tb| tb.rect),
+        bar,
         tray,
     );
     let rect = widget_move.map_or(rect, |moved| moved.apply(rect, display.rect));
@@ -1099,11 +1105,15 @@ pub(super) fn surface_screen_rect(
 pub(super) struct WidgetMove {
     pub authored: RECT,
     pub widget: RECT,
+    /// The bar `authored` was measured against, when it is not the real one.
+    pub stand_in_bar: Option<RECT>,
 }
 
 impl WidgetMove {
     pub fn apply(self, flyout: RECT, monitor: RECT) -> RECT {
-        let Self { authored, widget } = self;
+        let Self {
+            authored, widget, ..
+        } = self;
         let (dx, dy) = (widget.left - authored.left, widget.top - authored.top);
         if (dx, dy) == (0, 0) {
             return flyout;
@@ -1126,6 +1136,20 @@ impl WidgetMove {
             bottom: top + height,
         }
     }
+}
+
+/// Themes place the widget and its flyouts against a horizontal taskbar. For a
+/// floating widget on a monitor without one, measure the distance between them
+/// against a bar of the usual height at the bottom of that monitor.
+pub(super) fn stand_in_bar(taskbar: Option<RECT>, monitor: RECT, scale: f64) -> Option<RECT> {
+    const TASKBAR_HEIGHT: u32 = 48;
+    if taskbar.is_some_and(native_interop::is_taskbar_horizontal) {
+        return None;
+    }
+    Some(RECT {
+        top: monitor.bottom - scaled_theme_dimension(TASKBAR_HEIGHT, scale),
+        ..monitor
+    })
 }
 
 /// The widget placement that a theme's flyouts are authored against, on the

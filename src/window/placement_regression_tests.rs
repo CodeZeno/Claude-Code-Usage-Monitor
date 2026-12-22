@@ -1179,6 +1179,31 @@ fn floating_flyouts_follow_primary_display_override() {
     assert_eq!(theme.surfaces[5].placement, authored_other_floating);
 }
 
+fn claude_codex_surface_rect(
+    theme: &ThemeDocument,
+    index: usize,
+    scale: f64,
+    monitor: RECT,
+    taskbar: RECT,
+    tray: Option<RECT>,
+) -> RECT {
+    let runtime = ThemeRuntime::new(true, true, false);
+    let (width, height) = theme_engine::resolve_surface_content_size(theme, index, None, runtime);
+    let offsets = theme_engine::resolve_surface_placement(theme, index, None, runtime);
+    let mut placement = theme.surfaces[index].placement.clone();
+    placement.offset_x = offsets.offset_x;
+    placement.offset_y = offsets.offset_y;
+    positioning::surface_screen_rect(
+        &placement,
+        scaled_theme_dimension(width, scale),
+        scaled_theme_dimension(height, scale),
+        scale,
+        monitor,
+        Some(taskbar),
+        tray,
+    )
+}
+
 #[test]
 fn flyouts_stay_next_to_a_widget_moved_along_the_taskbar_or_off_it() {
     let theme = theme_engine::bundled_theme("stacked-rows")
@@ -1186,7 +1211,6 @@ fn flyouts_stay_next_to_a_widget_moved_along_the_taskbar_or_off_it() {
         .expect("stacked-rows parses");
     let codex_popup = 2;
     assert_eq!(theme.surfaces[codex_popup].id, "codex-popup");
-    let runtime = ThemeRuntime::new(true, true, false);
     let monitor = RECT {
         left: 1920,
         top: 0,
@@ -1207,21 +1231,7 @@ fn flyouts_stay_next_to_a_widget_moved_along_the_taskbar_or_off_it() {
         // A secondary taskbar has no notification area.
         for tray in [Some(tray_window), None] {
             let rect_of = |theme: &ThemeDocument, index: usize| {
-                let (width, height) =
-                    theme_engine::resolve_surface_content_size(theme, index, None, runtime);
-                let offsets = theme_engine::resolve_surface_placement(theme, index, None, runtime);
-                let mut placement = theme.surfaces[index].placement.clone();
-                placement.offset_x = offsets.offset_x;
-                placement.offset_y = offsets.offset_y;
-                positioning::surface_screen_rect(
-                    &placement,
-                    scaled_theme_dimension(width, scale),
-                    scaled_theme_dimension(height, scale),
-                    scale,
-                    monitor,
-                    Some(taskbar),
-                    tray,
-                )
+                claude_codex_surface_rect(theme, index, scale, monitor, taskbar, tray)
             };
             let mut authored = theme.clone();
             authored.surfaces[0].placement =
@@ -1234,6 +1244,7 @@ fn flyouts_stay_next_to_a_widget_moved_along_the_taskbar_or_off_it() {
                 let flyout = positioning::WidgetMove {
                     authored: authored_widget,
                     widget,
+                    stand_in_bar: None,
                 }
                 .apply(rect_of(&moved, codex_popup), monitor);
                 (widget, flyout)
@@ -1261,6 +1272,56 @@ fn flyouts_stay_next_to_a_widget_moved_along_the_taskbar_or_off_it() {
             assert_eq!(flyout.top, widget.bottom + px(8), "{scale} {tray:?}");
             assert_eq!(flyout.left, monitor.left, "{scale} {tray:?}");
         }
+    }
+}
+
+#[test]
+fn flyouts_open_next_to_a_floating_widget_without_a_horizontal_taskbar() {
+    let theme = theme_engine::bundled_theme("stacked-rows")
+        .expect("stacked-rows is bundled")
+        .expect("stacked-rows parses");
+    let monitor = RECT {
+        left: 1920,
+        top: 0,
+        right: 3840,
+        bottom: 1080,
+    };
+    let side_bar = RECT {
+        right: monitor.left + 60,
+        ..monitor
+    };
+    let bottom_bar = RECT {
+        top: 1032,
+        ..monitor
+    };
+    assert_eq!(
+        positioning::stand_in_bar(Some(bottom_bar), monitor, 1.0),
+        None
+    );
+
+    for (taskbar, scale) in [(None, 1.0), (None, 1.5), (Some(side_bar), 1.0)] {
+        let px = |logical: i32| (logical as f64 * scale).round() as i32;
+        let bar = positioning::stand_in_bar(taskbar, monitor, scale).unwrap();
+        let mut placement = positioning::floating_placement(1);
+        (placement.offset_x, placement.offset_y) = (500, 480);
+        let mut moved = theme.clone();
+        positioning::override_primary_placement(&mut moved, placement);
+        let mut authored = theme.clone();
+        authored.surfaces[0].placement =
+            positioning::authored_widget_placement(&theme.surfaces[0].placement, 1, false);
+
+        let rect_of = |theme: &ThemeDocument, index: usize| {
+            claude_codex_surface_rect(theme, index, scale, monitor, bar, None)
+        };
+        let widget = rect_of(&moved, 0);
+        let flyout = positioning::WidgetMove {
+            authored: rect_of(&authored, 0),
+            widget,
+            stand_in_bar: Some(bar),
+        }
+        .apply(rect_of(&moved, 2), monitor);
+        assert_eq!(flyout.right, widget.right - px(4), "{scale} {taskbar:?}");
+        assert_eq!(flyout.bottom, widget.top - px(8), "{scale} {taskbar:?}");
     }
 }
 

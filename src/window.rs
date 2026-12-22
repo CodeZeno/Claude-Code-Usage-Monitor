@@ -524,7 +524,8 @@ fn restored_dock_rect(state: &AppState, taskbar: HWND, taskbar_rect: RECT) -> Op
     {
         return None;
     }
-    widget_target_rect(state, &theme, *display, Some((taskbar, taskbar_rect))).map(|(rect, _)| rect)
+    widget_target_rect(state, &theme, *display, Some(taskbar), Some(taskbar_rect))
+        .map(|(rect, _)| rect)
 }
 
 /// The widget's rectangle on `display` as placed by `theme`, with its frame.
@@ -532,7 +533,8 @@ fn widget_target_rect(
     state: &AppState,
     theme: &ThemeDocument,
     display: native_interop::DisplayMonitor,
-    taskbar: Option<(HWND, RECT)>,
+    taskbar: Option<HWND>,
+    bar: Option<RECT>,
 ) -> Option<(RECT, positioning::WidgetFrame)> {
     let runtime = theme_runtime_for_surface(theme, 0, theme_runtime_from_state(state));
     let scale = monitor_scale(display);
@@ -541,15 +543,16 @@ fn widget_target_rect(
     let mut placement = theme.surfaces.first()?.placement.clone();
     placement.offset_x = offsets.offset_x;
     placement.offset_y = offsets.offset_y;
-    let tray =
-        taskbar.and_then(|(hwnd, rect)| positioning::taskbar_tray_rect(&placement, hwnd, rect));
+    let tray = taskbar
+        .zip(bar)
+        .and_then(|(hwnd, rect)| positioning::taskbar_tray_rect(&placement, hwnd, rect));
     let rect = positioning::surface_screen_rect(
         &placement,
         frame.width,
         frame.height,
         scale,
         display.rect,
-        taskbar.map(|(_, rect)| rect),
+        bar,
         tray,
     );
     Some((rect, frame))
@@ -569,8 +572,7 @@ fn flyout_move(theme: &ThemeDocument, surface_index: usize) -> Option<positionin
     }
     let placement = &theme.surfaces.first()?.placement;
     let index = placement.reference.display;
-    let on_side_bar = placement.nest.resolve(placement.reference.region) == SurfaceNest::Taskbar
-        && !taskbar_is_horizontal(index);
+    let docked = placement.nest.resolve(placement.reference.region) == SurfaceNest::Taskbar;
     let displays = native_interop::find_monitors();
     let display = *displays.get(index)?;
     let taskbar = native_interop::taskbar_for_monitor(
@@ -578,16 +580,29 @@ fn flyout_move(theme: &ThemeDocument, surface_index: usize) -> Option<positionin
         &displays,
         display.handle,
     )
-    .map(|taskbar| (taskbar.hwnd, taskbar.rect));
+    .copied();
+    let stand_in_bar = if docked {
+        None
+    } else {
+        positioning::stand_in_bar(
+            taskbar.map(|taskbar| taskbar.rect),
+            display.rect,
+            monitor_scale(display),
+        )
+    };
+    let (taskbar, bar) = match stand_in_bar {
+        Some(bar) => (None, Some(bar)),
+        None => (taskbar.map(|tb| tb.hwnd), taskbar.map(|tb| tb.rect)),
+    };
     let mut authored = theme.clone();
     authored.surfaces.first_mut()?.placement = positioning::authored_widget_placement(
         &source.surfaces.first()?.placement,
         index,
-        on_side_bar,
+        docked && !taskbar_is_horizontal(index),
     );
     // Compare the content: a floating widget adds card padding around it.
     let content_rect = |theme: &ThemeDocument| {
-        let (rect, frame) = widget_target_rect(state, theme, display, taskbar)?;
+        let (rect, frame) = widget_target_rect(state, theme, display, taskbar, bar)?;
         Some(frame.content_rect(POINT {
             x: rect.left,
             y: rect.top,
@@ -596,6 +611,7 @@ fn flyout_move(theme: &ThemeDocument, surface_index: usize) -> Option<positionin
     Some(positioning::WidgetMove {
         authored: content_rect(&authored)?,
         widget: content_rect(theme)?,
+        stand_in_bar,
     })
 }
 
