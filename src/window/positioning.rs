@@ -30,7 +30,7 @@ pub(super) fn position_at_taskbar() {
         })
     };
     if let Some((hwnd, theme, scale)) = custom_position {
-        position_custom_theme(hwnd, &theme, scale);
+        position_custom_theme(hwnd, &theme, scale, None);
         return;
     }
     // Drop the app-state lock before any Win32 call that may synchronously
@@ -284,14 +284,20 @@ pub(super) unsafe fn hosted_child_is_placed(
         && rect.bottom - rect.top == height
 }
 
-pub(super) fn position_custom_theme(hwnd: HWND, theme: &ThemeDocument, scale: f64) -> bool {
-    position_custom_theme_internal(hwnd, theme, scale)
+pub(super) fn position_custom_theme(
+    hwnd: HWND,
+    theme: &ThemeDocument,
+    scale: f64,
+    widget_move: Option<WidgetMove>,
+) -> bool {
+    position_custom_theme_internal(hwnd, theme, scale, widget_move)
 }
 
 pub(super) fn position_custom_theme_internal(
     hwnd: HWND,
     theme: &ThemeDocument,
     scale: f64,
+    widget_move: Option<WidgetMove>,
 ) -> bool {
     let is_dragging = {
         let state = lock_state();
@@ -333,16 +339,23 @@ pub(super) fn position_custom_theme_internal(
     let taskbar = native_interop::taskbar_for_monitor(&taskbars, &displays, display.handle);
     let width = scaled_theme_dimension(theme.canvas.width.max(1), scale);
     let height = scaled_theme_dimension(theme.canvas.height.max(1), scale);
-    let tray = taskbar.and_then(|tb| taskbar_tray_rect(&theme.placement, tb.hwnd, tb.rect));
+    let (bar, tray) = match widget_move.and_then(|moved| moved.stand_in_bar) {
+        Some(bar) => (Some(bar), None),
+        None => (
+            taskbar.map(|tb| tb.rect),
+            taskbar.and_then(|tb| taskbar_tray_rect(&theme.placement, tb.hwnd, tb.rect)),
+        ),
+    };
     let rect = surface_screen_rect(
         &theme.placement,
         width,
         height,
         scale,
         display.rect,
-        taskbar.map(|tb| tb.rect),
+        bar,
         tray,
     );
+    let rect = widget_move.map_or(rect, |moved| moved.apply(rect, display.rect));
     let (x, y) = (rect.left, rect.top);
     let nest = theme
         .placement
@@ -1083,6 +1096,91 @@ pub(super) fn surface_screen_rect(
         right: x + width,
         bottom: y + height,
     }
+}
+
+/// Where the theme puts the widget on its current display, and where the user
+/// moved it. A theme places its flyouts next to the former, so they have to move
+/// by the same distance to stay next to the widget.
+#[derive(Clone, Copy)]
+pub(super) struct WidgetMove {
+    pub authored: RECT,
+    pub widget: RECT,
+    /// The bar `authored` was measured against, when it is not the real one.
+    pub stand_in_bar: Option<RECT>,
+}
+
+impl WidgetMove {
+    pub fn apply(self, flyout: RECT, monitor: RECT) -> RECT {
+        let Self {
+            authored, widget, ..
+        } = self;
+        let (dx, dy) = (widget.left - authored.left, widget.top - authored.top);
+        if (dx, dy) == (0, 0) {
+            return flyout;
+        }
+        let width = flyout.right - flyout.left;
+        let height = flyout.bottom - flyout.top;
+        let mut top = flyout.top + dy;
+        let gap = widget.top - (top + height);
+        if top < monitor.top && gap >= 0 {
+            // No room above a floating widget: open below it, at the same distance.
+            top = widget.bottom + gap;
+        }
+        let left =
+            (flyout.left + dx).clamp(monitor.left, (monitor.right - width).max(monitor.left));
+        let top = top.clamp(monitor.top, (monitor.bottom - height).max(monitor.top));
+        RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        }
+    }
+}
+
+/// Themes place the widget and its flyouts against a horizontal taskbar. For a
+/// floating widget on a monitor without one, measure the distance between them
+/// against a bar of the usual height at the bottom of that monitor.
+pub(super) fn stand_in_bar(taskbar: Option<RECT>, monitor: RECT, scale: f64) -> Option<RECT> {
+    const TASKBAR_HEIGHT: u32 = 48;
+    if taskbar.is_some_and(native_interop::is_taskbar_horizontal) {
+        return None;
+    }
+    Some(RECT {
+        top: monitor.bottom - scaled_theme_dimension(TASKBAR_HEIGHT, scale),
+        ..monitor
+    })
+}
+
+/// The widget placement that a theme's flyouts are authored against, on the
+/// display the widget is on now.
+pub(super) fn authored_widget_placement(
+    authored: &theme_engine::Placement,
+    display: usize,
+    on_side_bar: bool,
+) -> theme_engine::Placement {
+    if on_side_bar && authored.reference.region == ReferenceRegion::SystemTray {
+        // Anchors written for a horizontal bar put the widget over the tray of a
+        // side bar. Measure from the slot beside the tray, where it docks.
+        return dock_placement(display, 0, 1.0, false);
+    }
+    let mut placement = authored.clone();
+    placement.reference.display = display;
+    placement
+}
+
+/// Flyouts are placed against the taskbar, on the widget's own display. Surfaces
+/// placed against the monitor or on another display keep their place on it.
+pub(super) fn follows_widget(theme: &ThemeDocument, surface_index: usize) -> bool {
+    let (Some(widget), Some(surface)) = (theme.surfaces.first(), theme.surfaces.get(surface_index))
+    else {
+        return false;
+    };
+    let reference = &surface.placement.reference;
+    surface_index != 0
+        && surface.placement.nest.resolve(reference.region) == SurfaceNest::Floating
+        && reference.region != ReferenceRegion::Monitor
+        && reference.display == widget.placement.reference.display
 }
 
 pub(super) fn auto_eject_origin(widget: RECT, taskbar: RECT, monitor: RECT) -> POINT {
