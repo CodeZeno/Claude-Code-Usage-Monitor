@@ -524,23 +524,79 @@ fn restored_dock_rect(state: &AppState, taskbar: HWND, taskbar_rect: RECT) -> Op
     {
         return None;
     }
-    let runtime = theme_runtime_for_surface(&theme, 0, theme_runtime_from_state(state));
-    let scale = monitor_scale(*display);
-    let frame = positioning::widget_frame(&theme, state.data.as_ref(), runtime, scale);
-    let offsets = theme_engine::resolve_surface_placement(&theme, 0, state.data.as_ref(), runtime);
-    let mut placement = surface.placement.clone();
+    widget_target_rect(state, &theme, *display, Some((taskbar, taskbar_rect))).map(|(rect, _)| rect)
+}
+
+/// The widget's rectangle on `display` as placed by `theme`, with its frame.
+fn widget_target_rect(
+    state: &AppState,
+    theme: &ThemeDocument,
+    display: native_interop::DisplayMonitor,
+    taskbar: Option<(HWND, RECT)>,
+) -> Option<(RECT, positioning::WidgetFrame)> {
+    let runtime = theme_runtime_for_surface(theme, 0, theme_runtime_from_state(state));
+    let scale = monitor_scale(display);
+    let frame = positioning::widget_frame(theme, state.data.as_ref(), runtime, scale);
+    let offsets = theme_engine::resolve_surface_placement(theme, 0, state.data.as_ref(), runtime);
+    let mut placement = theme.surfaces.first()?.placement.clone();
     placement.offset_x = offsets.offset_x;
     placement.offset_y = offsets.offset_y;
-    let tray = positioning::taskbar_tray_rect(&placement, taskbar, taskbar_rect);
-    Some(positioning::surface_screen_rect(
+    let tray =
+        taskbar.and_then(|(hwnd, rect)| positioning::taskbar_tray_rect(&placement, hwnd, rect));
+    let rect = positioning::surface_screen_rect(
         &placement,
         frame.width,
         frame.height,
         scale,
         display.rect,
-        Some(taskbar_rect),
+        taskbar.map(|(_, rect)| rect),
         tray,
-    ))
+    );
+    Some((rect, frame))
+}
+
+/// How far a flyout has to move to follow a widget the user moved. `theme` is
+/// the effective theme, with the widget where it is now.
+fn flyout_move(theme: &ThemeDocument, surface_index: usize) -> Option<positioning::WidgetMove> {
+    let state = lock_state();
+    let state = state.as_ref()?;
+    if !state.auto_ejected && state.placement_override.is_none() {
+        return None;
+    }
+    let source = state.active_theme.as_ref()?;
+    if !positioning::follows_widget(source, surface_index) {
+        return None;
+    }
+    let placement = &theme.surfaces.first()?.placement;
+    let index = placement.reference.display;
+    let docked = placement.nest.resolve(placement.reference.region) == SurfaceNest::Taskbar;
+    let displays = native_interop::find_monitors();
+    let display = *displays.get(index)?;
+    let taskbar = native_interop::taskbar_for_monitor(
+        &native_interop::find_taskbars(),
+        &displays,
+        display.handle,
+    )
+    .map(|taskbar| (taskbar.hwnd, taskbar.rect));
+    let mut authored = theme.clone();
+    authored.surfaces.first_mut()?.placement = positioning::authored_widget_placement(
+        &source.surfaces.first()?.placement,
+        index,
+        docked,
+        taskbar.is_none_or(|(_, rect)| native_interop::is_taskbar_horizontal(rect)),
+    );
+    // Compare the content: a floating widget adds card padding around it.
+    let content_rect = |theme: &ThemeDocument| {
+        let (rect, frame) = widget_target_rect(state, theme, display, taskbar)?;
+        Some(frame.content_rect(POINT {
+            x: rect.left,
+            y: rect.top,
+        }))
+    };
+    Some(positioning::WidgetMove {
+        authored: content_rect(&authored)?,
+        widget: content_rect(theme)?,
+    })
 }
 
 fn theme_has_floating_surface(theme: &ThemeDocument) -> bool {
@@ -1386,7 +1442,12 @@ fn render_layered() {
         if surface_index != 0 && !desktop_nested {
             sync_mirror_input(target_hwnd, surface);
         }
-        let hosted = position_custom_theme(target_hwnd, &positioned, scale);
+        let hosted = position_custom_theme(
+            target_hwnd,
+            &positioned,
+            scale,
+            flyout_move(&theme, surface_index),
+        );
         if !hosted {
             continue;
         }
