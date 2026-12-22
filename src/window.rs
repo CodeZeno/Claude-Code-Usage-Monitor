@@ -569,7 +569,8 @@ fn flyout_move(theme: &ThemeDocument, surface_index: usize) -> Option<positionin
     }
     let placement = &theme.surfaces.first()?.placement;
     let index = placement.reference.display;
-    let docked = placement.nest.resolve(placement.reference.region) == SurfaceNest::Taskbar;
+    let on_side_bar = placement.nest.resolve(placement.reference.region) == SurfaceNest::Taskbar
+        && !taskbar_is_horizontal(index);
     let displays = native_interop::find_monitors();
     let display = *displays.get(index)?;
     let taskbar = native_interop::taskbar_for_monitor(
@@ -582,8 +583,7 @@ fn flyout_move(theme: &ThemeDocument, surface_index: usize) -> Option<positionin
     authored.surfaces.first_mut()?.placement = positioning::authored_widget_placement(
         &source.surfaces.first()?.placement,
         index,
-        docked,
-        taskbar.is_none_or(|(_, rect)| native_interop::is_taskbar_horizontal(rect)),
+        on_side_bar,
     );
     // Compare the content: a floating widget adds card padding around it.
     let content_rect = |theme: &ThemeDocument| {

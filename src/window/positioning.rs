@@ -1133,10 +1133,9 @@ impl WidgetMove {
 pub(super) fn authored_widget_placement(
     authored: &theme_engine::Placement,
     display: usize,
-    docked: bool,
-    horizontal: bool,
+    on_side_bar: bool,
 ) -> theme_engine::Placement {
-    if docked && !horizontal && authored.reference.region == ReferenceRegion::SystemTray {
+    if on_side_bar && authored.reference.region == ReferenceRegion::SystemTray {
         // Anchors written for a horizontal bar put the widget over the tray of a
         // side bar. Measure from the slot beside the tray, where it docks.
         return dock_placement(display, 0, 1.0, false);
@@ -1147,7 +1146,7 @@ pub(super) fn authored_widget_placement(
 }
 
 /// Flyouts are placed against the taskbar, on the widget's own display. Surfaces
-/// placed against the monitor or on another display stand on their own.
+/// placed against the monitor or on another display keep their place on it.
 pub(super) fn follows_widget(theme: &ThemeDocument, surface_index: usize) -> bool {
     let (Some(widget), Some(surface)) = (theme.surfaces.first(), theme.surfaces.get(surface_index))
     else {
